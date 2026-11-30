@@ -270,6 +270,72 @@ Configuration:
 Outputs saved under `data/processed/weather_backtest_pilot/`:
 - `backtest_station_metadata.csv`, `backtest_coverage.csv`, `backtest_vs_era5.csv`, `backtest_manifest.json`.
 
+### 3.14 AQ–Weather Feature Alignment
+
+Script: `src/features/build_aligned_dataset.py`
+
+Tests: `tests/test_aligned_features.py` (`unittest`, 5 tests)
+
+Outputs under `data/processed/aligned_features/`:
+- `era5_historical/aligned_era5_2019_2026.parquet` (1-to-1 with eligible AQ rows, `2019-06`–`2026-11`)
+- `icon_global_backtest/aligned_icon_lead_24h.parquet`, `aligned_icon_lead_48h.parquet`, `aligned_icon_lead_72h.parquet` (`2024-01`–`2026-11`, isolated by nominal lead horizon)
+- `alignment_manifest.json` (row counts, join coverage, QA counts, SHA-256 checksums)
+
+Alignment & QA rules:
+- Enforces `collected_at <= TIMESTAMP '2026-11-24 12:24:03'` (XKDR export cutoff).
+- Applies `qa_policy.json` non-destructively using `flatline_summary.csv`, `anomaly_flags.csv`, and `measurement_summary.csv` without inventing new thresholds or deleting raw measurements (`is_training_target_valid` masks `confirmed_invalid` and `strongly_suspicious`; `is_primary_training_eligible` additionally excludes `requires_further_investigation`).
+- Strictly separates `era5` historical alignment from `icon_global` backtesting outputs and attaches nominal-origin AQ context (`origin_timestamp_nominal_ist = valid_timestamp_ist - lead_hours_nominal`), explicitly labeled nominal rather than actual forecast issuance time.
+
+### 3.15 Feature Engineering (Phase 08)
+
+Modules (`src/features/`):
+- `temporal.py` — `11` naive IST calendar and cyclical features (`hour_ist`, `day_of_week`, `is_weekend`, `month`, `season_code`, `hour_sin`/`cos`, `dow_sin`/`cos`, `month_sin`/`cos`).
+- `air_quality.py` — `14` elapsed-time AQ lag (`0h`, `1h`, `24h`, `48h`, `168h` from `t_origin = valid_timestamp_ist - H hours`), rolling (`24h`/`72h`/`168h` mean, std, count), and `24h` diff predictors, partitioned by `(station_id, parameter_name)` and restricted to `is_training_target_valid = TRUE AND is_primary_training_eligible = TRUE`.
+- `weather.py` — `7` raw weather variables + `7` derived features (`wind_u`, `wind_v`, Magnus `dew_point_approx_c`, `vpd_hpa`, `pressure_tendency_3h`, `temp_change_3h`, and complete-6h `precip_roll_sum_6h`), preserving `NULL`s.
+- `build_features.py` — Builds `6` separated Parquet datasets (`era5_historical/features_era5_lead_{24,48,72}h.parquet` and `icon_global_backtest/features_icon_lead_{24,48,72}h.parquet`) and `feature_manifest.json` under `data/processed/model_features/`.
+  - **ERA5 rule:** ERA5 weather predictors are joined strictly at `origin_timestamp_nominal_ist` (`t - H`), never at `valid_timestamp_ist`.
+  - **ICON rule:** ICON weather predictors use only the archived forecast for `valid_timestamp_ist` at matching `lead_hours_nominal = H`.
+
+Tests: `tests/test_feature_engineering.py` (`unittest`, 10 test methods covering all 12 required verification areas).
+
+### 3.16 Chronological Dataset Splitting (Phase 09)
+
+Leakage-safe chronological dataset splitting is implemented in `src/models/split_datasets.py` and writes 18 Parquet split files plus `data/processed/model_splits/split_manifest.json` from the six `data/processed/model_features/` datasets using DuckDB.
+
+- **Splitting Rule:** Inclusive IST calendar boundaries on `valid_timestamp_ist`; no random sampling or shuffling; all QA rows (both eligible and ineligible) are preserved in place without silent drops, scaler fitting, or imputation.
+- **Protocol A (`era5_historical` — `24h`, `48h`, `72h`):**
+  - `train`: `2019-06-03` through `2023-12-31` (`159,384` total rows; `149,929` eligible; `9,455` ineligible)
+  - `val`: `2024-01-01` through `2024-12-31` (`38,357` total rows; `37,511` eligible; `846` ineligible)
+  - `test`: `2025-01-01` through `2026-11-08` (`36,904` total rows; `36,333` eligible; `571` ineligible; actual min timestamp `2025-03-12 16:00:00`)
+- **Protocol B (`icon_global_backtest` — `24h`, `48h`, `72h`):**
+  - `train`: `2024-01-01` through `2024-12-31` (`38,357` total rows; `37,511` eligible; `846` ineligible)
+  - `val`: `2025-01-01` through `2025-12-31` (`22,784` total rows; `22,513` eligible; `271` ineligible)
+  - `test`: `2026-01-01` through `2026-11-08` (`14,120` total rows; `13,820` eligible; `300` ineligible; `site_5399` only)
+- **Outputs & Manifest:** `data/processed/model_splits/{era5_historical,icon_global_backtest}/lead_{24,48,72}h/{train,val,test}.parquet` and `split_manifest.json` (boundaries, source paths/row counts, total/eligible/ineligible counts, min/max IST timestamps, station and pollutant breakdowns, and SHA-256 checksums).
+- **Tests:** `tests/test_dataset_splits.py` (`unittest`, 3 test methods verifying exact row accounting and SHA-256 checksums, strict chronological non-overlap, expected eligible counts, and ERA5/ICON model isolation).
+
+### 3.17 Baseline Forecast Evaluation (Phase 09)
+
+Four non-ML baseline forecasters are implemented in `src/models/baselines.py` and evaluated in `src/models/evaluate_baselines.py`:
+
+- **Baselines:**
+  - `origin_persistence`: `prediction = aq_origin_lag_0h`
+  - `rolling_mean_24h`: `prediction = aq_roll_mean_24h`
+  - `rolling_mean_168h`: `prediction = aq_roll_mean_168h`
+  - `seasonal_diurnal_climatology`: mean `aq_value` fit on eligible `train` rows only, grouped strictly by `(station_id, parameter_name, season_code, hour_ist)` with `NULL` preserved when a group is absent (no cross-group fallback).
+- **Evaluation Rules:** Evaluated separately across `era5_historical` and `icon_global_backtest`, horizons (`24h`, `48h`, `72h`), `val` and `test` splits, `station_id`, and `parameter_name` (`PM2.5`, `PM10`) on rows where `is_training_target_valid = TRUE AND is_primary_training_eligible = TRUE`. Metrics (`mae`, `rmse`, `r2`, `total_eligible_targets`, `non_null_predictions`, `coverage_pct`) exclude `NULL` predictions from error calculations without zero-filling and return `r2 = NULL` when `non_null_predictions < 2` or target variance is zero.
+- **Outputs:** `data/processed/baseline_results/predictions/{protocol}/lead_{24,48,72}h/{val,test}_predictions.parquet` (12 files), `baseline_metrics.csv` (240 rows), and `baseline_manifest.json` (SHA-256 checksums and best baseline per group).
+- **Tests:** `tests/test_baselines.py` (`unittest`, 2 test methods covering synthetic unit verification and output manifest/uniqueness/isolation checks; 25/25 suite total).
+
+### 3.18 First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+
+The first machine-learning benchmark is implemented in `src/models/model_utils.py` and `src/models/train_models.py`, training 12 independent `sklearn.ensemble.HistGradientBoostingRegressor` models (2 protocols × 3 horizons × 2 pollutants) using `scikit-learn 1.9.1`, `numpy 2.5.5`, `scipy 1.18.1`, `joblib 1.6.0`, and `duckdb 2.0.1` on Python `3.13.14`.
+
+- **Predictors & Leakage Guards:** Uses the 39 declared numeric features from `feature_manifest.json` plus `station_id` encoded deterministically on training data only (`fit_station_mapping` + native `categorical_features=[39]`, raising `ValueError` on unknown stations). Forbidden target, QA, timestamp, and identifier columns are explicitly blocked. Missing feature values remain `NaN` (no imputers or scalers).
+- **Training & Hyperparameters:** Fit strictly on eligible `train` rows (`is_training_target_valid = TRUE AND is_primary_training_eligible = TRUE`) with fixed configuration: `max_iter=300`, `learning_rate=0.05`, `max_leaf_nodes=31`, `min_samples_leaf=50`, `l2_regularization=1.0`, `early_stopping=False`, `random_state=42`. Total training duration: `61.915s`.
+- **Validation-Only Outputs:** Saved under `data/processed/ml_experiments/hist_gradient_boosting/` (`12` `.joblib` models, `6` `val_predictions.parquet` files, `val_metrics.csv`, and `experiment_manifest.json` with `test_split_accessed=False`).
+- **Tests:** `tests/test_model_training.py` (`unittest`, 5 test methods; `30/30` full suite passing).
+
 ---
 
 ## 5. Proposed Architecture: Caching & Data Flow (Draft)
