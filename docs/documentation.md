@@ -270,7 +270,32 @@ Configuration:
 Outputs saved under `data/processed/weather_backtest_pilot/`:
 - `backtest_station_metadata.csv`, `backtest_coverage.csv`, `backtest_vs_era5.csv`, `backtest_manifest.json`.
 
-### 3.14 AQ–Weather Feature Alignment
+### 3.14 Historical ERA5 Weather Ingestion
+
+Script: `src/ingestion/ingest_historical_era5.py`
+
+Tests: `tests/test_historical_era5_ingestion.py` (`unittest`, 9 mocked/edge-case tests)
+
+Architecture & scope:
+- **Period & cutoff:** `2019-06-01` through `2026-11-24` (`8` yearly chunks per grid cell, `65,616` hours/cell), preserving `aq_export_cutoff_ist = "2026-11-24 12:24:03"` in the manifest so future AQ–weather alignment never assumes 24 hours of AQ data on `2026-11-24`.
+- **Grid-cell deduplication:** Maps the 3 Mumbai stations to 2 unique ERA5 cells (`grid_19.0_73.0` for `site_5106` & `site_5399`; `grid_19.25_73.0` for `site_5102`), storing `station_grid_mapping.csv` separately (`16` total API requests instead of `24`).
+- **Storage layout:** Immutable raw Parquet files under `data/raw/weather_historical/era5/<grid_id>/<YYYY>.parquet` (13 columns: `timestamp_ist`, `grid_id`, `grid_lat`, `grid_lon`, 7 weather variables, `model`, `source`) and metadata/reports under `data/processed/weather_historical/manifests/` and `validation/`.
+- **Retry, atomic write & 8-point checkpointing:** Bounded retries (`MAX_RETRIES=4`, `timeout=45s`), atomic temp-file writes (`os.replace`), and an 8-point verification check (manifest `ok`, file existence, DuckDB readability, schema match, row count, `MIN`/`MAX` timestamps, `grid_id`/`model` match, SHA-256 checksum) before skipping any chunk.
+- **Validation policy:** Fails on missing/duplicate timestamps, wrong timezone (`!= Asia/Kolkata` / `19800`), or mismatched array lengths; preserves nulls without zero-filling; flags out-of-range values as `review_required` (non-zero exit).
+
+### 3.15 Archived Forecast Ingestion (ICON Global)
+
+Script: `src/ingestion/ingest_archive_forecasts.py`
+
+Tests: `tests/test_archived_forecast_ingestion.py` (`unittest`, 7 mocked/edge-case tests)
+
+Architecture & scope:
+- **Endpoint & model:** Open-Meteo Previous Model Runs API (`https://previous-runs-api.open-meteo.com/v1/forecast`), `models=icon_global`, `timezone=Asia/Kolkata` (naive IST valid timestamps; exact `issue_time` is not exposed by the endpoint and is not invented).
+- **Period & chunking:** `2024-01-01` through `2026-11-24` (`35` monthly chunks × `2` deduplicated `icon_global` grid cells = `70` chunks; `grid_19.125_72.875` for `site_5106` & `site_5399`, `grid_19.25_72.875` for `site_5102`).
+- **Long-format Parquet storage:** `data/raw/weather_forecasts_archive/icon_global/<grid_id>/<YYYY-MM>.parquet` (`15` columns, storing `3` rows per `valid_timestamp_ist` for `lead_hours_nominal` in `{24, 48, 72}` mapped from `_previous_day1/2/3`), with `station_grid_mapping.csv` stored separately and manifests/reports under `data/processed/weather_forecasts_archive/`.
+- **Validation & checkpointing:** Reuses atomic writes, bounded retries, SHA-256 checksums, and 8-point checkpoint verification; fails chunks on structural/timezone/timestamp errors, preserves null forecast values without zero-filling, and flags out-of-range values as `review_required`.
+
+### 3.16 AQ–Weather Feature Alignment
 
 Script: `src/features/build_aligned_dataset.py`
 
@@ -286,7 +311,7 @@ Alignment & QA rules:
 - Applies `qa_policy.json` non-destructively using `flatline_summary.csv`, `anomaly_flags.csv`, and `measurement_summary.csv` without inventing new thresholds or deleting raw measurements (`is_training_target_valid` masks `confirmed_invalid` and `strongly_suspicious`; `is_primary_training_eligible` additionally excludes `requires_further_investigation`).
 - Strictly separates `era5` historical alignment from `icon_global` backtesting outputs and attaches nominal-origin AQ context (`origin_timestamp_nominal_ist = valid_timestamp_ist - lead_hours_nominal`), explicitly labeled nominal rather than actual forecast issuance time.
 
-### 3.15 Feature Engineering (Phase 08)
+### 3.17 Feature Engineering (Phase 08)
 
 Modules (`src/features/`):
 - `temporal.py` — `11` naive IST calendar and cyclical features (`hour_ist`, `day_of_week`, `is_weekend`, `month`, `season_code`, `hour_sin`/`cos`, `dow_sin`/`cos`, `month_sin`/`cos`).
@@ -298,7 +323,7 @@ Modules (`src/features/`):
 
 Tests: `tests/test_feature_engineering.py` (`unittest`, 10 test methods covering all 12 required verification areas).
 
-### 3.16 Chronological Dataset Splitting (Phase 09)
+### 3.18 Chronological Dataset Splitting (Phase 09)
 
 Leakage-safe chronological dataset splitting is implemented in `src/models/split_datasets.py` and writes 18 Parquet split files plus `data/processed/model_splits/split_manifest.json` from the six `data/processed/model_features/` datasets using DuckDB.
 
@@ -314,7 +339,7 @@ Leakage-safe chronological dataset splitting is implemented in `src/models/split
 - **Outputs & Manifest:** `data/processed/model_splits/{era5_historical,icon_global_backtest}/lead_{24,48,72}h/{train,val,test}.parquet` and `split_manifest.json` (boundaries, source paths/row counts, total/eligible/ineligible counts, min/max IST timestamps, station and pollutant breakdowns, and SHA-256 checksums).
 - **Tests:** `tests/test_dataset_splits.py` (`unittest`, 3 test methods verifying exact row accounting and SHA-256 checksums, strict chronological non-overlap, expected eligible counts, and ERA5/ICON model isolation).
 
-### 3.17 Baseline Forecast Evaluation (Phase 09)
+### 3.19 Baseline Forecast Evaluation (Phase 09)
 
 Four non-ML baseline forecasters are implemented in `src/models/baselines.py` and evaluated in `src/models/evaluate_baselines.py`:
 
@@ -327,7 +352,7 @@ Four non-ML baseline forecasters are implemented in `src/models/baselines.py` an
 - **Outputs:** `data/processed/baseline_results/predictions/{protocol}/lead_{24,48,72}h/{val,test}_predictions.parquet` (12 files), `baseline_metrics.csv` (240 rows), and `baseline_manifest.json` (SHA-256 checksums and best baseline per group).
 - **Tests:** `tests/test_baselines.py` (`unittest`, 2 test methods covering synthetic unit verification and output manifest/uniqueness/isolation checks; 25/25 suite total).
 
-### 3.18 First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+### 3.20 First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
 
 The first machine-learning benchmark is implemented in `src/models/model_utils.py` and `src/models/train_models.py`, training 12 independent `sklearn.ensemble.HistGradientBoostingRegressor` models (2 protocols × 3 horizons × 2 pollutants) using `scikit-learn 1.9.1`, `numpy 2.5.5`, `scipy 1.18.1`, `joblib 1.6.0`, and `duckdb 2.0.1` on Python `3.13.14`.
 

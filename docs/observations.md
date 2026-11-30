@@ -415,7 +415,40 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 11. Open Research Questions
+## 11. Historical ERA5 Weather Ingestion (2019–2026)
+
+**Script:** `src/ingestion/ingest_historical_era5.py`
+
+**Period:** `2019-06-01` through `2026-11-24` (`16` chunks: `2` ERA5 grid cells × `8` yearly chunks)
+
+### Observation 11.1 — Ingestion, completeness & ERA5 lag findings
+
+- **Completion:** `16 / 16` chunks completed with `validation_status = "ok"` on attempt `1` (`0` retries, `0` failed, `0` `review_required`).
+- **Total observations:** `131,232` hourly rows (`65,616` per grid cell, `0` missing timestamps, `0` duplicates, `0` out-of-bounds values). All `16` Parquet files passed the 8-point checkpoint and SHA-256 verification.
+- **2026 trailing nulls (ERA5 publication lag):** Both grid cells have `0` nulls in `2019–2025` and `469` nulls in `2026` (`67` hours × `7` variables), because the latest non-null ERA5 reading in this retrieval is `2026-11-22 04:00:00 IST` (`2026-11-22 05:00`–`2026-11-24 23:00` are preserved as `NULL`). This does not affect `site_5399`'s 2026 AQ records, which end at `2026-11-08 23:00`.
+- **Grid-cell mapping:** `site_5106` and `site_5399` share `grid_19.0_73.0`; `site_5102` maps to `grid_19.25_73.0`.
+
+---
+
+## 12. Archived ICON Global Forecast Ingestion (2024–2026)
+
+**Script:** `src/ingestion/ingest_archive_forecasts.py`
+
+**Scope:** `2024-01-01` through `2026-11-24` (`70` chunks: `2` `icon_global` grid cells × `35` months; `152,496` long-format Parquet rows total = `25,416` valid hours × `3` lead times × `2` cells).
+
+### Observation 12.1 — Completion, lead-time availability & January 2024 onset
+
+- **Completion & verification:** `70 / 70` chunks completed with `validation_status = "ok"` on attempt `1` (`0` retries, `0` failed, `0` `review_required`), and all `70` Parquet files passed the 8-point checkpoint and SHA-256 verification.
+- **Overall lead-time completeness (identical on both grid cells, using `temperature_2m`):**
+  - `24h` (`previous_day1`): `24,890 / 25,416` (`97.93%`)
+  - `48h` (`previous_day2`): `24,943 / 25,416` (`98.14%`)
+  - `72h` (`previous_day3`): `24,842 / 25,416` (`97.74%`)
+- **January 2024 onset (`2024-01`, `744` valid hours per lead):** `2024-01-01`–`2024-01-03` had `0%` non-null values (`1,512/1,512` nulls in probe). First non-null timestamps occurred at `2024-01-19 17:00` IST (`24h`, `295/744`), `2024-01-20 17:00` IST (`48h`, `271/744`), and `2024-01-21 17:00` IST (`72h`, `247/744`). All `9,933` null cells per grid cell in `2024-01` are preserved as `NULL`.
+- **April 2026 partial variable gaps (`2026-04`):** `66/70` chunks had `0` nulls (`2024-02`–`2026-03` and `2026-05`–`2026-11`), while `2026-04` had `693` null cells per grid cell (`77` null hours on subsets of variables/leads, while `wind_speed_10m` and `wind_direction_10m` had `0` nulls).
+
+---
+
+## 13. Open Research Questions
 
 1. Do other Mumbai stations have better hourly coverage?
 2. Are missing observations concentrated at particular hours or dates?
@@ -426,11 +459,11 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 12. AQ–Weather Feature Alignment (Phase 07)
+## 14. AQ–Weather Feature Alignment (Phase 07)
 
 **Script:** `src/features/build_aligned_dataset.py`
 
-### Observation 12.1 — Alignment counts, QA breakdown & join coverage
+### Observation 14.1 — Alignment counts, QA breakdown & join coverage
 
 - **ERA5 historical (`aligned_era5_2019_2026.parquet`):** `234,645 / 234,645` AQ rows (`unique_keys = 234,645`), `100.00%` weather match (`234,645` rows), `0` null weather rows, `weather_models = ['era5']`.
 - **QA category breakdown (`234,645` rows):**
@@ -446,11 +479,11 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 13. Feature Engineering Outputs (Phase 08)
+## 15. Feature Engineering Outputs (Phase 08)
 
 **Script:** `src/features/build_features.py`
 
-### Observation 13.1 — Feature dataset counts & null-rate summary
+### Observation 15.1 — Feature dataset counts & null-rate summary
 
 - **Generated `6` isolated feature Parquet files (`39` `feature_cols`, `11` `metadata_cols`, `1` `target_cols`, `4` `qa_cols`):**
   - `era5_historical/features_era5_lead_{24,48,72}h.parquet`: `234,645` rows each (`unique_keys = 234,645`), `0.0%` weather nulls (`ERA5` predictors joined at `origin_timestamp_nominal_ist`).
@@ -460,7 +493,7 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 14. Chronological Dataset Splits (Phase 09)
+## 16. Chronological Dataset Splits (Phase 09)
 
 - **Pipeline:** `src/models/split_datasets.py` splits all six `data/processed/model_features/` datasets chronologically by `valid_timestamp_ist` (inclusive IST calendar dates) into 18 Parquet files under `data/processed/model_splits/` plus `split_manifest.json`.
 - **Protocol A (`era5_historical`, identical across `24h`, `48h`, `72h`):**
@@ -476,7 +509,7 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 15. Baseline Forecast Evaluation (Phase 09)
+## 17. Baseline Forecast Evaluation (Phase 09)
 
 - **Pipeline:** `src/models/baselines.py` + `src/models/evaluate_baselines.py` evaluated all four baselines across 12 `(protocol, horizon, split)` combinations, producing 240 metric rows in `data/processed/baseline_results/baseline_metrics.csv`.
 - **ERA5 Historical (`val` = 2024, `test` = 2025–2026):**
@@ -490,7 +523,7 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 16. First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+## 18. First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
 
 - **Pipeline:** `src/models/train_models.py` trained 12 independent `HistGradientBoostingRegressor` models (`61.915s` total) on eligible `train` rows only and evaluated strictly on `val` (`test_split_accessed=False`, `100.0%` prediction coverage).
 - **Validation Performance vs. Best Baselines (`36` station-level groups):**
@@ -505,7 +538,7 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 17. HGBR Validation Diagnostics (Phase 09)
+## 19. HGBR Validation Diagnostics (Phase 09)
 
 Read-only diagnostic analysis (`docs/hgbr_validation_diagnostics.md`, no test splits accessed) explains why HGBR beat only `7/36` station-level validation baselines:
 - **Multi-Year Concentration Decline & Positive Bias:** Observed `PM2.5`/`PM10` fell sharply from training to validation (ERA5 `site_5106` `PM2.5` `44.14 → 26.96` µg/m³; ICON `2024 → 2025` `site_5106` `PM2.5` `26.96 → 12.21` µg/m³, `-54.7%`). HGBR predictions are anchored to higher training target levels, producing systematic positive bias (`+3.15` to `+14.75` in ERA5; `+2.08` to `+24.53` at `site_5102`/`site_5106` in ICON), concentrated in Winter (`season_code=0`) for ERA5 (`+33.21` bias on `72h` PM10).
@@ -514,7 +547,7 @@ Read-only diagnostic analysis (`docs/hgbr_validation_diagnostics.md`, no test sp
 
 ---
 
-## 18. Important Data Principles
+## 20. Important Data Principles
 
 - Never replace missing pollutant measurements with zero automatically.
 - Preserve original station IDs and source information.
