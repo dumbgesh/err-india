@@ -25,11 +25,11 @@ flowchart LR
     classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d,stroke-width:2px;
     classDef todo fill:#eeeeee,stroke:#999999,color:#444444,stroke-width:1.5px;
 
-    class A,B,C,D,E,F done;
-    class G,H,I todo;
+    class A,B,C,D,E,F,G done;
+    class H,I todo;
 
-    linkStyle 0,1,2,3,4 stroke:#16a34a,stroke-width:2px;
-    linkStyle 5,6,7 stroke:#999999,stroke-width:1.5px;
+    linkStyle 0,1,2,3,4,5 stroke:#16a34a,stroke-width:2px;
+    linkStyle 6,7 stroke:#999999,stroke-width:1.5px;
 ```
 
 ---
@@ -94,21 +94,23 @@ flowchart LR
 
 #### 07. Weather ingestion & feature alignment
 
-<sub>⚪ UPCOMING</sub>
+<sub>🟢 COMPLETED</sub>
 
-- Broader historical weather validation.
-- Full historical weather ingestion (`ERA5`).
-- Archived forecast weather ingestion (`icon_global`) and backtesting data preparation.
-- Air-quality and weather feature alignment with QA target masking.
+- ✅ Broader multi-season historical weather validation (`validate_weather_seasons.py`, 12/12 passed).
+- ✅ Full historical weather ingestion (`ERA5`, 2019–2026, 16/16 chunks, 131,232 rows).
+- ✅ Archived forecast weather ingestion (`icon_global`, 2024–2026, 70/70 chunks, 152,496 rows).
+- ✅ Air-quality and weather feature alignment with QA target masking (`build_aligned_dataset.py`).
 
 #### 08. Machine learning & evaluation
 
-<sub>⚪ UPCOMING</sub>
+<sub>⚪ UPCOMING (IN PROGRESS)</sub>
 
-- Persistence and seasonal baseline models.
-- Advanced ML forecasting models.
-- Chronological backtesting and evaluation at 24h, 48h, and 72h horizons.
-- Forecast confidence and reliability assessment.
+- ✅ Phase 08 feature engineering pipeline (`temporal.py`, `air_quality.py`, `weather.py`, `build_features.py`, 6 datasets, 20/20 tests).
+- ✅ Phase 09 chronological train/val/test split pipeline (`src/models/split_datasets.py`, 18 split Parquets + `split_manifest.json`, Protocol A ERA5 & Protocol B ICON Global, 23/23 tests).
+- ✅ Persistence and seasonal baseline models (`src/models/baselines.py`, `src/models/evaluate_baselines.py`, 240 metric rows, 25/25 tests).
+- ✅ First ML benchmark — `HistGradientBoostingRegressor` (`src/models/train_models.py`, `model_utils.py`, 12 models, validation-only evaluation, 30/30 tests).
+- ⬜ Chronological backtesting and evaluation at 24h, 48h, and 72h horizons.
+- ⬜ Forecast confidence and reliability assessment.
 
 #### 09. API, frontend & deployment
 
@@ -122,11 +124,11 @@ flowchart LR
 
 ### Current development focus
 
-**Weather ingestion & backtesting data preparation**
+**Baseline forecasting & chronological evaluation**
 
-We have validated the historical air-quality continuity, measurement QA policy, February 2024 `ERA5` weather alignment, and `icon_global` Previous Model Runs backtesting feasibility.
+Phase 07 is complete: historical `ERA5` weather, archived `icon_global` forecasts (`24h`/`48h`/`72h`), and QA-flagged AQ–weather aligned Parquet datasets are built and verified.
 
-**Next major milestone:** Scale up validated historical weather and archived forecast ingestion and build the aligned AQ + weather feature dataset for baseline forecasting.
+**Next major milestone:** Implement persistence/seasonal baselines and chronological ML forecasting models evaluated at `24h`, `48h`, and `72h` horizons.
 
 ---
 
