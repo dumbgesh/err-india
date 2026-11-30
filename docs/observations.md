@@ -426,7 +426,95 @@ Tested `src/ingestion/validate_forecast_backtest.py` for `2024-02-01`–`2024-02
 
 ---
 
-## 12. Important Data Principles
+## 12. AQ–Weather Feature Alignment (Phase 07)
+
+**Script:** `src/features/build_aligned_dataset.py`
+
+### Observation 12.1 — Alignment counts, QA breakdown & join coverage
+
+- **ERA5 historical (`aligned_era5_2019_2026.parquet`):** `234,645 / 234,645` AQ rows (`unique_keys = 234,645`), `100.00%` weather match (`234,645` rows), `0` null weather rows, `weather_models = ['era5']`.
+- **QA category breakdown (`234,645` rows):**
+  - `plausible_environmental_event`: `223,773` (`95.37%`, primary training eligible)
+  - `requires_further_investigation`: `9,909` (`4.22%`, retained with flag, excluded from primary training)
+  - `strongly_suspicious`: `963` (`0.41%`, masked from training targets)
+  - `confirmed_invalid`: `0`
+- **ICON Global backtest (`2024-01-01`+, `75,261` AQ rows per lead):**
+  - `24h` (`aligned_icon_lead_24h.parquet`): `75,261` rows (`unique_keys = 75,261`), `75,261` weather matched, `2,491` null `temperature_2m` rows preserved, `68,698` nominal-origin AQ matches.
+  - `48h` (`aligned_icon_lead_48h.parquet`): `75,261` rows (`unique_keys = 75,261`), `75,261` weather matched, `2,478` null `temperature_2m` rows preserved, `67,678` nominal-origin AQ matches.
+  - `72h` (`aligned_icon_lead_72h.parquet`): `75,261` rows (`unique_keys = 75,261`), `75,261` weather matched, `2,773` null `temperature_2m` rows preserved, `67,022` nominal-origin AQ matches.
+- **Limitations:** `site_5106` and `site_5399` share weather grid cells in both `era5` and `icon_global`; `2024-01` pre-onset (`Jan 1–19/21`) and `2026-04` ICON nulls remain `NULL` and must be handled by downstream models without zero-filling.
+
+---
+
+## 13. Feature Engineering Outputs (Phase 08)
+
+**Script:** `src/features/build_features.py`
+
+### Observation 13.1 — Feature dataset counts & null-rate summary
+
+- **Generated `6` isolated feature Parquet files (`39` `feature_cols`, `11` `metadata_cols`, `1` `target_cols`, `4` `qa_cols`):**
+  - `era5_historical/features_era5_lead_{24,48,72}h.parquet`: `234,645` rows each (`unique_keys = 234,645`), `0.0%` weather nulls (`ERA5` predictors joined at `origin_timestamp_nominal_ist`).
+  - `icon_global_backtest/features_icon_lead_{24,48,72}h.parquet`: `75,261` rows each (`unique_keys = 75,261`), preserving `2024-01` and `2026-04` ICON nulls.
+- **Sample AQ predictor null rates (`features_era5_lead_24h.parquet`):** `aq_origin_lag_0h` `12.96%`, `aq_origin_lag_24h` `14.80%`, `aq_origin_lag_168h` `18.41%`, `aq_roll_mean_24h` `2.15%`, `aq_roll_mean_72h` `0.84%`, `aq_roll_mean_168h` `0.51%`.
+- **Verification:** `20/20` automated tests (`test_aligned_features.py` + `test_feature_engineering.py`) passed (`2.637s`).
+
+---
+
+## 14. Chronological Dataset Splits (Phase 09)
+
+- **Pipeline:** `src/models/split_datasets.py` splits all six `data/processed/model_features/` datasets chronologically by `valid_timestamp_ist` (inclusive IST calendar dates) into 18 Parquet files under `data/processed/model_splits/` plus `split_manifest.json`.
+- **Protocol A (`era5_historical`, identical across `24h`, `48h`, `72h`):**
+  - `train` (`2019-06-03`–`2023-12-31`): `159,384` total (`149,929` eligible, `9,455` ineligible), all 3 stations (`site_5102`, `site_5106`, `site_5399`), both pollutants (`PM10`, `PM2.5`).
+  - `val` (`2024-01-01`–`2024-12-31`): `38,357` total (`37,511` eligible, `846` ineligible), all 3 stations, both pollutants.
+  - `test` (`2025-01-01`–`2026-11-08`): `36,904` total (`36,333` eligible, `571` ineligible), all 3 stations overall, though `site_5102` and `site_5106` end by `2025-09-01` so post-`2025-09-01` test rows are `site_5399` only.
+- **Protocol B (`icon_global_backtest`, identical across `24h`, `48h`, `72h`):**
+  - `train` (`2024-01-01`–`2024-12-31`): `38,357` total (`37,511` eligible, `846` ineligible), all 3 stations, both pollutants.
+  - `val` (`2025-01-01`–`2025-12-31`): `22,784` total (`22,513` eligible, `271` ineligible), all 3 stations (`site_5102`: ends `2025-09-01`; `site_5106`: ends `2025-08-30`).
+  - `test` (`2026-01-01`–`2026-11-08`): `14,120` total (`13,820` eligible, `300` ineligible), **`site_5399` only** (both `PM10` and `PM2.5`).
+- **QA & Preprocessing Hygiene:** All QA-ineligible rows are retained in the split Parquets (`is_primary_training_eligible` / `is_valid_training_target` preserved) with zero silent drops and no scaler/imputer fitting.
+- **Verification:** `23/23` automated tests (`test_aligned_features.py` + `test_feature_engineering.py` + `test_dataset_splits.py`) passed (`7.049s`).
+
+---
+
+## 15. Baseline Forecast Evaluation (Phase 09)
+
+- **Pipeline:** `src/models/baselines.py` + `src/models/evaluate_baselines.py` evaluated all four baselines across 12 `(protocol, horizon, split)` combinations, producing 240 metric rows in `data/processed/baseline_results/baseline_metrics.csv`.
+- **ERA5 Historical (`val` = 2024, `test` = 2025–2026):**
+  - At `24h`, `origin_persistence` wins all 6 `(station, pollutant)` pairs on `val` (`RMSE` `12.79`–`38.52`, `R²` `0.363`–`0.505`) and 4/6 on `test` (`RMSE` `9.31`–`33.33`), though with lower coverage (`73.07%`–`94.71%`) due to point-in-time AQ gaps at `t_origin`.
+  - At `48h` and `72h`, `rolling_mean_168h` dominates (winning 11/12 `val` groups and 11/12 `test` groups) with `94.89%`–`100.0%` coverage and mean `RMSE` `29.42` (`val`) / `21.14` (`test`).
+  - `seasonal_diurnal_climatology` achieves `100.0%` coverage (2019–2023 train covers all groups) but suffers from multi-year AQ level drift (mean `R²` `-0.491` `val`, `-0.861` `test`).
+- **ICON Global Backtest (`val` = 2025, `test` = 2026):**
+  - On `val` (all 3 stations), `rolling_mean_168h` and `origin_persistence` lead at `site_5102`/`site_5106`, while `seasonal_diurnal_climatology` leads `site_5399` at `48h`/`72h` (`RMSE` `33.65` PM10, `14.94` PM2.5) with `78.13%`–`78.28%` coverage because 2024 `train` lacked some `site_5399` `(season_code, hour_ist)` groups.
+  - **2026 Test Limitation:** ICON's 2026 `test` split contains **`site_5399` only** (`site_5102` ended `2025-09-01`, `site_5106` ended `2025-08-30`). On `site_5399` in 2026, `origin_persistence` wins `24h` (`RMSE` `34.23` PM10, `12.90` PM2.5; `R²` `0.529` / `0.701`), `rolling_mean_168h` wins `48h` (`RMSE` `36.56` / `14.74`) and `72h` PM2.5 (`RMSE` `15.18`, `R²` `0.606`), and `seasonal_diurnal_climatology` wins `72h` PM10 (`RMSE` `36.86`, `87.38%` coverage).
+- **Verification:** `25/25` automated tests (`test_aligned_features.py` + `test_feature_engineering.py` + `test_dataset_splits.py` + `test_baselines.py`) passed (`7.538s`).
+
+---
+
+## 16. First ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+
+- **Pipeline:** `src/models/train_models.py` trained 12 independent `HistGradientBoostingRegressor` models (`61.915s` total) on eligible `train` rows only and evaluated strictly on `val` (`test_split_accessed=False`, `100.0%` prediction coverage).
+- **Validation Performance vs. Best Baselines (`36` station-level groups):**
+  - **Beats best baseline (`7/36`):**
+    - `era5_historical | 24h`: beats `origin_persistence` on `4/6` groups (`site_5102` PM2.5 `14.09` vs `14.51`, `site_5399` PM2.5 `20.96` vs `20.97`, `site_5102` PM10 `36.32` vs `38.52`, `site_5106` PM10 `33.99` vs `35.06`).
+    - `era5_historical | 48h`: beats `rolling_mean_168h` on `2/6` groups (`site_5399` PM2.5 `23.15` vs `24.58`, `site_5102` PM10 `41.74` vs `43.52`).
+    - `icon_global_backtest | 24h`: beats `origin_persistence` on `1/6` groups (`site_5399` PM10 `30.91` vs `32.36`).
+  - **Underperforms best baseline (`29/36`):**
+    - `era5_historical`: `site_5106` PM2.5 & `site_5399` PM10 at `24h`, `4/6` groups at `48h`, and all `6/6` groups at `72h` (`RMSE` `+1.34%` to `+14.77%` worse than `rolling_mean_168h` / `origin_persistence`).
+    - `icon_global_backtest`: `17/18` groups fail to beat baseline (`5/6` at `24h`, `6/6` at `48h`, `6/6` at `72h`), with negative `R²` on `site_5102` and `site_5106` in 2025 (likely due to single-year 2024 training size, 2025 station regime shift before Aug/Sep 2025 cutoff, and un-tuned `max_iter=300` overfitting).
+- **Verification:** `30/30` automated tests (`test_aligned_features.py` + `test_feature_engineering.py` + `test_dataset_splits.py` + `test_baselines.py` + `test_model_training.py`) passed (`4.383s`).
+
+---
+
+## 17. HGBR Validation Diagnostics (Phase 09)
+
+Read-only diagnostic analysis (`docs/hgbr_validation_diagnostics.md`, no test splits accessed) explains why HGBR beat only `7/36` station-level validation baselines:
+- **Multi-Year Concentration Decline & Positive Bias:** Observed `PM2.5`/`PM10` fell sharply from training to validation (ERA5 `site_5106` `PM2.5` `44.14 → 26.96` µg/m³; ICON `2024 → 2025` `site_5106` `PM2.5` `26.96 → 12.21` µg/m³, `-54.7%`). HGBR predictions are anchored to higher training target levels, producing systematic positive bias (`+3.15` to `+14.75` in ERA5; `+2.08` to `+24.53` at `site_5102`/`site_5106` in ICON), concentrated in Winter (`season_code=0`) for ERA5 (`+33.21` bias on `72h` PM10).
+- **48h/72h Degradation & Permutation Importance:** Error rises monotonically from `24h` to `72h`; while `aq_roll_mean_168h` dominates `72h` permutation importance (`1.279` ERA5, `4.302` ICON), raw `rolling_mean_168h` tracks current-year levels without historical bias. In ICON `72h`, `aq_roll_mean_24h` (`-0.140`), `month` (`-0.113`), and `aq_origin_lag_0h` (`-0.071`) show negative validation permutation importance.
+- **Coverage & Missing Origin AQ:** HGBR predicts at `100.0%` coverage vs `78.08%`–`95.23%` for `origin_persistence`; rows with `aq_origin_lag_0h IS NULL` have `+5.0` to `+10.5` µg/m³ higher RMSE (`34.20` vs `26.16` in ERA5 `24h`, `32.41` vs `21.87` in ICON `24h`).
+
+---
+
+## 18. Important Data Principles
 
 - Never replace missing pollutant measurements with zero automatically.
 - Preserve original station IDs and source information.
