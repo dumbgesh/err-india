@@ -109,6 +109,7 @@ flowchart LR
 - ✅ Phase 09 chronological train/val/test split pipeline (`src/models/split_datasets.py`, 18 split Parquets + `split_manifest.json`, Protocol A ERA5 & Protocol B ICON Global, 23/23 tests).
 - ✅ Persistence and seasonal baseline models (`src/models/baselines.py`, `src/models/evaluate_baselines.py`, 240 metric rows, 25/25 tests).
 - ✅ First ML benchmark — `HistGradientBoostingRegressor` (`src/models/train_models.py`, `model_utils.py`, 12 models, validation-only evaluation, 30/30 tests).
+- ✅ Residual-target HGBR benchmark (`src/models/train_residual_models.py`, 12 models, matched-subset beats abs HGBR `28/36` & best baseline `20/36`, 49/49 tests).
 - ⬜ Chronological backtesting and evaluation at 24h, 48h, and 72h horizons.
 - ⬜ Forecast confidence and reliability assessment.
 
