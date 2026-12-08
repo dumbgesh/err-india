@@ -547,7 +547,19 @@ Read-only diagnostic analysis (`docs/hgbr_validation_diagnostics.md`, no test sp
 
 ---
 
-## 20. Important Data Principles
+## 20. Residual-Target HGBR Benchmark (Phase 09)
+
+- **Pipeline:** `src/models/train_residual_models.py` trained 12 residual-target HGBR models (`aq_value - aq_roll_mean_168h`, `38` numeric predictors + `station_id`, `65.884s` total) on eligible non-null-reference `train` rows and evaluated strictly on `val` (`test_split_accessed=False`).
+- **Validation Coverage:** `99.86%`–`100.0%` in ERA5 (`24`–`27` null-reference rows preserved as `NULL`); `96.75%`–`98.84%` in ICON (`264`–`727` null-reference rows preserved as `NULL`). `143` unclipped negative reconstructed predictions occurred across all `full_eligible` validation sets (`4`–`76` per affected group).
+- **Matched-Subset Improvement (`36` station-level groups):**
+  - **Beats absolute HGBR:** **`28/36`** groups (`13/18` ERA5, `15/18` ICON).
+  - **Beats best baseline:** **`20/36`** groups (up from `7/36` for absolute HGBR): `14/18` in ERA5 (`6/6` at `24h`, `5/6` at `48h`, `3/6` at `72h`) and `6/18` in ICON (`2/6` at `24h`, `2/6` at `48h`, `2/6` at `72h`).
+  - **Bias & Error Reduction:** ERA5 `ALL` `PM2.5` `mean_bias` dropped from `+4.56 / +5.51 / +5.59` to `+1.69 / +3.44 / +3.96`; ICON `site_5106` `PM2.5` `48h`/`72h` RMSE dropped `-32.67%` and `-27.86%` vs. absolute HGBR.
+- **Verification:** `49/49` automated tests passing (`7.355s`).
+
+---
+
+## 21. Important Data Principles
 
 - Never replace missing pollutant measurements with zero automatically.
 - Preserve original station IDs and source information.
