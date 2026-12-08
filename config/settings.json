@@ -1,0 +1,45 @@
+{
+  "app_env": "development",
+  "timezone": "Asia/Kolkata",
+  "aq_source": {
+    "provider": "xkdr",
+    "base_url": "https://airquality.xkdr.org/v1",
+    "timeout_sec": 30,
+    "parameters": ["PM2.5", "PM10"],
+    "expected_unit": "ug/m3"
+  },
+  "weather_source": {
+    "provider": "open-meteo-forecast-live",
+    "base_url": "https://api.open-meteo.com/v1/forecast",
+    "model": "icon_global",
+    "timezone": "Asia/Kolkata",
+    "timeout_sec": 45,
+    "forecast_days": 4,
+    "nominal_leads_hours": [24, 48, 72],
+    "variables": [
+      "temperature_2m",
+      "relative_humidity_2m",
+      "wind_speed_10m",
+      "wind_direction_10m",
+      "precipitation",
+      "surface_pressure",
+      "cloud_cover"
+    ]
+  },
+  "storage": {
+    "live_aq_db": "data/live/aq_observations.duckdb",
+    "live_weather_db": "data/live/weather_forecasts.duckdb",
+    "serving_db": "data/live/forecasts_serving.duckdb",
+    "qa_policy_path": "data/processed/measurement_quality/qa_policy.json"
+  },
+  "freshness_thresholds": {
+    "aq_stale_after_hours": 3,
+    "aq_offline_after_hours": 24,
+    "weather_stale_after_hours": 12,
+    "min_station_history_hours": 24
+  },
+  "logging": {
+    "level": "INFO",
+    "format": "json"
+  }
+}
