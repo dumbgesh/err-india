@@ -1,0 +1,42 @@
+{
+  "city": "Mumbai",
+  "timezone": "Asia/Kolkata",
+  "stations": [
+    {
+      "station_id": "site_5102",
+      "name": "Malad West",
+      "lat": 19.19709,
+      "lon": 72.82204,
+      "icon_grid_id": "grid_19.25_72.875",
+      "icon_grid_lat": 19.25,
+      "icon_grid_lon": 72.875,
+      "era5_grid_id": "grid_19.25_73.0",
+      "era5_grid_lat": 19.25,
+      "era5_grid_lon": 73.0
+    },
+    {
+      "station_id": "site_5106",
+      "name": "Vile Parle West",
+      "lat": 19.10861,
+      "lon": 72.83622,
+      "icon_grid_id": "grid_19.125_72.875",
+      "icon_grid_lat": 19.125,
+      "icon_grid_lon": 72.875,
+      "era5_grid_id": "grid_19.0_73.0",
+      "era5_grid_lat": 19.0,
+      "era5_grid_lon": 73.0
+    },
+    {
+      "station_id": "site_5399",
+      "name": "Chakala-Andheri East",
+      "lat": 19.11074,
+      "lon": 72.86084,
+      "icon_grid_id": "grid_19.125_72.875",
+      "icon_grid_lat": 19.125,
+      "icon_grid_lon": 72.875,
+      "era5_grid_id": "grid_19.0_73.0",
+      "era5_grid_lat": 19.0,
+      "era5_grid_lon": 73.0
+    }
+  ]
+}
