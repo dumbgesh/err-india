@@ -547,7 +547,99 @@ Read-only diagnostic analysis (`docs/hgbr_validation_diagnostics.md`, no test sp
 
 ---
 
-## 20. Important Data Principles
+## 20. Residual-Target HGBR Benchmark (Phase 09)
+
+- **Pipeline:** `src/models/train_residual_models.py` trained 12 residual-target HGBR models (`aq_value - aq_roll_mean_168h`, `38` numeric predictors + `station_id`, `65.884s` total) on eligible non-null-reference `train` rows and evaluated strictly on `val` (`test_split_accessed=False`).
+- **Validation Coverage:** `99.86%`–`100.0%` in ERA5 (`24`–`27` null-reference rows preserved as `NULL`); `96.75%`–`98.84%` in ICON (`264`–`727` null-reference rows preserved as `NULL`). `143` unclipped negative reconstructed predictions occurred across all `full_eligible` validation sets (`4`–`76` per affected group).
+- **Matched-Subset Improvement (`36` station-level groups):**
+  - **Beats absolute HGBR:** **`28/36`** groups (`13/18` ERA5, `15/18` ICON).
+  - **Beats best baseline:** **`20/36`** groups (up from `7/36` for absolute HGBR): `14/18` in ERA5 (`6/6` at `24h`, `5/6` at `48h`, `3/6` at `72h`) and `6/18` in ICON (`2/6` at `24h`, `2/6` at `48h`, `2/6` at `72h`).
+  - **Bias & Error Reduction:** ERA5 `ALL` `PM2.5` `mean_bias` dropped from `+4.56 / +5.51 / +5.59` to `+1.69 / +3.44 / +3.96`; ICON `site_5106` `PM2.5` `48h`/`72h` RMSE dropped `-32.67%` and `-27.86%` vs. absolute HGBR.
+- **Verification:** `49/49` automated tests passing (`7.355s`).
+
+---
+
+## 21. Temporal Distribution Shift & Generalization Analysis (Phase 09)
+
+Read-only shift analysis (`docs/temporal_distribution_shift_analysis.md`, no test splits accessed) established why generalization degrades across validation periods:
+- **Target Decline (`train → val`):** In `era5_historical`, mean concentrations dropped `-10.5%` to `-38.9%` (`PSI` `0.259`–`0.709`, `KS` `0.107`–`0.247`), peaking in Winter (`season_code=0`, up to `-51.6%` at `site_5106` `PM2.5`), while ERA5 weather features stayed stationary (`PSI <= 0.044`).
+- **ICON Compound Shift:** In `icon_global_backtest` (`2024 → 2025`), `site_5106` `PM2.5` fell `-54.7%` (`PSI=1.404`, `KS=0.444`) and `PM10` fell `-48.3%` (`PSI=1.508`, `KS=0.451`), compounded by `site_5102`/`site_5106` ending by `2025-09-01` and `site_5399` lacking Post-Monsoon (`season_code=3`) rows in `2024` train—producing large weather/calendar shifts (`month` `PSI=1.609`; `wind_speed_10m` `SMD=+0.820`, `PSI=0.614`; `temperature_2m` `PSI=0.681`).
+- **Residual HGBR Impact:** Residual-target HGBR cuts ERA5 `24h` `PM2.5` January bias from `+14.64` to `+4.28` µg/m³ (`RMSE` `21.41 → 16.68`) and outperforms Absolute HGBR on `28/36` matched station groups, though `72h` Winter bias (`+15.01` Jan) persists.
+
+---
+
+## 22. Recency-Weighted & Rolling-Window Residual HGBR (Phase 09)
+
+- **Pipeline:** `src/models/train_recency_residual_models.py` trained `30` `era5_historical` residual HGBR models (`hl_180d`, `hl_365d`, `hl_730d`, `roll_24m`, `roll_36m` across `24h`/`48h`/`72h` × `PM2.5`/`PM10`) in `297.064s` and evaluated strictly on `val` (`test_split_accessed=False`).
+- **Matched-Subset Summary (`18` ERA5 station groups per variant):**
+  - `hl_730d`: beats residual control `7/18`, abs HGBR `14/18`, best baseline **`15/18`** ($N_{\text{eff}} = 65,733$–$66,351$ `PM2.5`, $59,789$–$60,475$ `PM10`).
+  - `hl_365d`: beats residual control `8/18`, abs HGBR `14/18`, best baseline `13/18` ($N_{\text{eff}} = 47,816$–$48,242$ `PM2.5`, $44,131$–$44,588$ `PM10`).
+  - `hl_180d`: beats residual control `5/18`, abs HGBR `12/18`, best baseline `10/18` ($N_{\text{eff}} = 26,626$–$26,876$ `PM2.5`, $25,979$–$26,228$ `PM10`).
+  - `roll_36m` / `roll_24m`: beat residual control `3/18` / `4/18` and best baseline `11/18` / `9/18`.
+- **Horizon & Pollutant Split:** Recency weighting strongly improves **`PM2.5` at `48h` and `72h`** (`hl_180d` cuts `72h` `ALL` `PM2.5` RMSE by **`+7.45%`**, `18.281 → 16.918`, `R²` `0.293 → 0.395`, `mean_bias` `3.96 → 2.04`; `hl_365d` `+5.39%`), whereas unweighted residual HGBR remains best on `PM10` (`24h`–`72h`) and `24h` `PM2.5` (`hl_730d` within `0.8%`–`1.6%`). Rolling windows underperform exponential recency weighting due to sample-size loss.
+- **Verification:** `52/52` automated tests passing (`10.203s`).
+
+---
+
+## 23. Residual HGBR Feature Ablation (Phase 09)
+
+- **Pipeline:** `src/models/train_feature_ablation.py` trained `72` residual HGBR ablation models (`6` arms × `2` protocols × `3` horizons × `2` pollutants) in `236.02s` and compared them on `matched_subset` validation rows against the `all_features` residual control (`hist_gradient_boosting_residual`), absolute HGBR, and best baseline (`test_split_accessed=False`).
+- **Station-Group Win Counts (`36` groups per arm):**
+  - `aq_weather`: beats `all_features` `13/36`, abs HGBR `25/36`, best baseline `20/36`.
+  - `aq_only`: beats `all_features` `8/36`, abs HGBR `21/36`, best baseline `17/36`.
+  - `aq_temporal`: beats `all_features` `3/36`, abs HGBR `20/36`, best baseline `15/36`.
+  - `weather_temporal` / `weather_only` / `temporal_only`: beat `all_features` `6/36`, `6/36`, `9/36`; best baseline `8/36`, `7/36`, `6/36`.
+- **Nuanced Group Contributions (Protocol/Horizon/Pollutant Differences):**
+  - **`all_features` remains strongest overall on `ALL`-aggregates**, especially in `icon_global_backtest` where it beats every ablation arm across all `6` horizon × pollutant combinations.
+  - **AQ-history** is essential at `24h` (`aq_only` beats `weather_only` and `temporal_only` by `~10%`–`12%`), and in **ERA5 `PM2.5` at `48h`/`72h`**, `aq_only` outperforms `all_features` (`16.404` vs `16.953`, `+3.24%` at `48h`; `17.298` vs `18.281`, `+5.38%` at `72h`, reducing `mean_bias` `3.96 → 1.31`), showing that origin-time ERA5 weather + temporal calendar splits add variance/bias to long-horizon ERA5 `PM2.5`.
+  - **Forecast weather (`aq_weather` vs `aq_only`)** consistently improves `icon_global_backtest` across all horizons (`24h` `PM10` `33.214 → 32.015`, `72h` `PM10` `39.045 → 37.013`, `72h` `PM2.5` `15.660 → 15.085`), beating `all_features` on `9/18` ICON station groups.
+- **Verification:** `54/54` automated tests passing (`6.214s`).
+
+---
+
+## 24. Cross-Experiment Synthesis & Candidate Selection (Phase 09)
+
+Read-only synthesis (`docs/model_selection_analysis.md`, no test splits accessed) across all five modelling families established the pre-test candidate pool:
+- **Primary ML Candidate (`res_ctrl`):** `hist_gradient_boosting_residual` is the most consistent ML architecture across `ICON` (`24h`–`72h`, avoiding `abs_hgbr`'s negative-`R²` collapse on `site_5102`/`site_5106`), `ERA5` `PM10` (`24h`–`72h`, `3.4x` lower bias than `abs_hgbr` at `24h`), and `ERA5` `24h` `PM2.5` (`14.901`).
+- **Specialized ERA5 `PM2.5` Candidates:** `aq_only` leads `ERA5` `48h` `PM2.5` (`16.404`, `bias=+0.83`), and `hl_180d` leads `ERA5` `72h` `PM2.5` (`16.918`, `+7.45%` over `res_ctrl`).
+- **Baseline & ICON Caveat:** `rolling_mean_168h` remains `#1` on `9/12` ICON `site_5102`/`site_5106` validation groups, whereas `abs_hgbr` leads `site_5399` in ICON `2025`—making it essential to retain `res_ctrl`, `abs_hgbr`, and baselines for final `2026` (`site_5399`-only) ICON test evaluation.
+- **Pre-Test Audit (`24h` Matched-Persistence Verification):** On exact non-null `origin_persistence` rows, ERA5 `res_ctrl` beats `origin_persistence` (`14.464` vs `15.574` `PM2.5`, `n=16,815`; `33.530` vs `36.239` `PM10`, `n=16,450`), whereas on ICON `24h` `PM2.5` (`n=10,128`, `90.00%` cov) `origin_persistence` (`11.885`) beats both `abs_hgbr` (`12.368`) and `res_ctrl` (`12.641`). All four ML experiment manifests and training scripts were verified `test_split_accessed=False`.
+
+---
+
+## 25. Locked Final Test Evaluation (Phase 09)
+
+- **Pipeline:** `src/models/evaluate_final_test.py` verified SHA-256 checksums for all `30` frozen `.joblib` models (`abs_hgbr`, `res_ctrl`, `hl_180d`, `aq_only`) and evaluated them once on `test.parquet`, writing `18` `test_predictions.parquet` files and `408` metric rows under `data/processed/final_evaluation/`.
+- **ERA5 Historical Test (`2025-01-01`–`2026-11-08`, `18,272` `PM2.5` / `18,061` `PM10` eligible):**
+  - `PM2.5` (`matched_168h`, `98.02%`–`99.28%` cov): `24h` `abs_hgbr` (`11.991`, `R²=0.723`) and `res_ctrl` (`12.182`, `bias=+1.23`) beat `origin_persistence` (`12.296`); `48h` `res_ctrl` leads (`13.977`, `R²=0.621`); `72h` `aq_only` leads (`15.020`, `R²=0.564`), edging `rolling_mean_168h` (`15.077`) and `res_ctrl` (`15.158`).
+  - `PM10` (`matched_168h`, `97.97%`–`99.26%` cov): `abs_hgbr` (`29.332` / `32.679` / `33.988`) and `res_ctrl` (`30.718` / `33.647` / `35.182`, low bias `+0.44`–`+1.40`) both beat all baselines (`rolling_mean_168h` `34.765`–`36.877`).
+- **ICON Global Test (`2026-01-01`–`2026-11-08`, `site_5399` ONLY, `7,019` `PM2.5` / `6,801` `PM10` eligible, `100.0%` `matched_168h` cov):**
+  - `24h`: `abs_hgbr` (`32.019`) and `res_ctrl` (`33.185`, `bias=-0.52`) beat baselines on `PM10`; on `PM2.5`, `origin_persistence` (`12.901`, `94.23%` cov) edges `abs_hgbr` (`13.020`) and `res_ctrl` (`13.777`).
+  - `48h` & `72h`: `rolling_mean_168h` (`PM2.5` `14.738` / `15.185`; `PM10` `36.557` / `36.955`) outperforms both `res_ctrl` and `abs_hgbr` on `2026` `site_5399`.
+- **Verification:** `55/55` automated tests passing (`15.412s`).
+
+---
+
+## 26. Post-Test Error Diagnostics (Phase 09)
+
+Read-only diagnostics (`docs/post_test_error_diagnostics.md`) on the locked test predictions established:
+- **Why `rolling_mean_168h` beats ICON ML (`2026` `site_5399` only) at `48h`/`72h`:** Errors concentrate in **Winter (`Jan–Feb`)**, where `2026` `PM10` (`128.94` µg/m³) exceeded `2024` training (`107.48`) and caused severe underprediction (`abs_hgbr` `bias=-48.20`, `res_ctrl` `-31.30`), and **September (`month=9`, `PM2.5=4.55`)**, where `abs_hgbr` (`+15.46` bias) and `res_ctrl` (`+10.09` bias) overpredicted vs `rolling_mean_168h` (`5.54` RMSE).
+- **Extreme AQ Events (`>= p90`):** Top-10% hours drive `20.1%`–`39.3%` of total SSE with systematic peak underprediction (`bias` `-10.82` to `-71.80`).
+- **Missing-Reference Gap Rows:** ERA5 test rows missing `aq_roll_mean_168h` (`0.72%`–`2.03%`) have ~`2x` higher `abs_hgbr` RMSE (`24.04` vs `11.99` on `24h` `PM2.5`; `46.40` vs `29.33` on `24h` `PM10`).
+
+---
+
+## 27. Live AQ Ingestion Smoke Test & XKDR API Investigation (Phase 2)
+
+- **Verified Live API Limitation (`2026-12-08 16:53 IST`):** Running a single manual smoke test (`python -m src.ingestion.live_aq_ingest --lookback-hours 72`) against `https://airquality.xkdr.org/v1/measurements` (`start=2026-12-05`, `end=2026-12-08`) returned `HTTP 500` (`{"error":"internal_error","detail":"Internal Server Error"}`) across bounded retries. `live_aq_ingest.py` recorded the failed run (`response_status="failed"`, `station_coverage_complete=false`, all 3 stations in `missing_stations`) in `data/live/aq_observations.duckdb` without fabricating observations.
+- **Root Cause Isolation (`docs/xkdr_live_api_investigation.md`):**
+  - `GET /v1/meta` (`200 OK`, `your_tier="full"`) shows `exported_at="2026-11-24T06:54:03+00:00"`, `last_month="2026-11"`, and `year`/`month` hive partitioning.
+  - `GET /v1/stations?city=Mumbai` (`200 OK`) shows `last_seen` of `2026-11-08T23:00:00` (`site_5399`), `2025-09-01T00:00:00` (`site_5102`), and `2025-08-30T02:00:00` (`site_5106`).
+  - `GET /v1/measurements` for `site_5399` `PM2.5` returned `200 OK` (`X-Row-Count=0`) for `2026-11-20..2026-11-21` (within `last_month`) and `500 Internal Server Error` for `2026-12-05..2026-12-06` (beyond `last_month`). Thus the `HTTP 500` is caused by querying an unpublished `year=2026/month=12` hive partition, and XKDR is currently a batch-exported dataset rather than a real-time hourly feed.
+
+---
+
+## 28. Important Data Principles
 
 - Never replace missing pollutant measurements with zero automatically.
 - Preserve original station IDs and source information.

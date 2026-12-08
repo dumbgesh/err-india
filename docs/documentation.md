@@ -361,6 +361,66 @@ The first machine-learning benchmark is implemented in `src/models/model_utils.p
 - **Validation-Only Outputs:** Saved under `data/processed/ml_experiments/hist_gradient_boosting/` (`12` `.joblib` models, `6` `val_predictions.parquet` files, `val_metrics.csv`, and `experiment_manifest.json` with `test_split_accessed=False`).
 - **Tests:** `tests/test_model_training.py` (`unittest`, 5 test methods; `30/30` full suite passing).
 
+### 3.21 Residual-Target ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+
+Implemented in `src/models/train_residual_models.py` without modifying `train_models.py` or existing artifacts:
+
+- **Target & Reconstruction:** `residual_target = aq_value - aq_roll_mean_168h`; `prediction = predicted_residual + aq_roll_mean_168h` (unclipped, preserving `NULL` wherever `aq_roll_mean_168h` is `NULL`).
+- **Predictors:** The `38` declared numeric features excluding `aq_roll_mean_168h`, plus train-fitted `station_id` (`categorical_features=[38]`).
+- **Training & Evaluation:** `12` independent `HistGradientBoostingRegressor` models (same fixed hyperparameters) fit on eligible `train` rows with non-null `aq_roll_mean_168h` (`65.884s` total), evaluated strictly on `val` (`test_split_accessed=False`) across both `full_eligible` and `matched_subset` scopes.
+- **Outputs:** `data/processed/ml_experiments/hist_gradient_boosting_residual/` (`12` `.joblib` models, `6` `val_predictions.parquet` files, `val_metrics.csv`, `experiment_manifest.json`).
+- **Tests:** `tests/test_residual_model_training.py` (`unittest`, 3 test methods; `49/49` full suite passing).
+
+### 3.22 Recency-Weighted & Rolling-Window Residual HGBR (Phase 09)
+
+Implemented in `src/models/train_recency_residual_models.py` for `era5_historical` (`24h`, `48h`, `72h` × `PM2.5`, `PM10`):
+
+- **Variants (`30` models total):** Exponential recency decay (`hl_180d`, `hl_365d`, `hl_730d`, normalized `mean(weights) = 1.0`, fit strictly on training timestamps) and rolling training windows (`roll_24m` from `2022-01-01`, `roll_36m` from `2021-01-01`, with strict `>= 500` rows per station-season coverage checks).
+- **Controls:** Same `38` numeric predictors + `station_id` (`categorical_features=[38]`), same residual target (`aq_value - aq_roll_mean_168h`), same fixed HGBR hyperparameters, evaluated strictly on `val` (`test_split_accessed=False`, `297.064s` total training duration).
+- **Outputs:** `data/processed/ml_experiments/hist_gradient_boosting_residual_recency/` (`30` `.joblib` models, `15` `val_predictions.parquet` files, `val_metrics.csv`, `experiment_manifest.json`).
+- **Tests:** `tests/test_recency_weighted_training.py` (`unittest`, 3 test methods; `52/52` full suite passing).
+
+### 3.23 Residual HGBR Feature Ablation (Phase 09)
+
+Implemented in `src/models/train_feature_ablation.py` following `docs/feature_ablation_experiment_plan.md`:
+
+- **Ablation Arms (`6` new arms × `12` = `72` models, `236.02s`):** `aq_only` (`13` numeric), `weather_only` (`14`), `temporal_only` (`11`), `aq_weather` (`27`), `aq_temporal` (`24`), and `weather_temporal` (`25`), each with train-fitted `station_id` (`categorical_features=[len(arm_cols)]` derived dynamically). Reuses `hist_gradient_boosting_residual` (`all_features`, `38` numeric) as control without retraining.
+- **Controls & Evaluation:** Same residual target (`aq_value - aq_roll_mean_168h`), `aq_roll_mean_168h` excluded from predictors, fixed HGBR hyperparameters, evaluated strictly on `val` (`test_split_accessed=False`) across `full_eligible` and `matched_subset` scopes.
+- **Outputs:** `data/processed/ml_experiments/hist_gradient_boosting_residual_ablation/` (`72` `.joblib` models, `36` `val_predictions.parquet` files, `val_metrics.csv`, `experiment_manifest.json`).
+- **Tests:** `tests/test_feature_ablation.py` (`unittest`, 2 test methods; `54/54` full suite passing).
+
+### 3.24 Locked Final Test Evaluation (Phase 09)
+
+Implemented in `src/models/evaluate_final_test.py` and evaluated once on the reserved `test.parquet` splits without retraining or tuning:
+
+- **Frozen Candidate Pool (`30` verified `.joblib` artifacts):** `abs_hgbr` (`12` models), `res_ctrl` (`12` models), `hl_180d` (`3` `era5_historical` `PM2.5` models), and `aq_only` (`3` `era5_historical` `PM2.5` models), compared against the four existing `baseline_results` test baselines.
+- **Safeguards:** Verified every `.joblib` SHA-256 checksum against its training manifest prior to inference; preserved `NULL` predictions where `aq_roll_mean_168h` is `NULL` and preserved unclipped negative predictions.
+- **Outputs:** `data/processed/final_evaluation/` (`18` `test_predictions.parquet` files, `final_test_metrics.csv` with `408` rows across `full_eligible` and `matched_168h`, and `final_evaluation_manifest.json`).
+- **Tests:** `tests/test_final_evaluation.py` (`unittest`, 1 comprehensive integrity test; `55/55` full suite passing).
+
+### 3.25 Production Configuration & Source Contracts (Phase 10A)
+
+Implemented centralized operational configuration and typed data-source contracts in isolation from historical research pipelines:
+
+- **Structured Config (`config/` & `src/config.py`):**
+  - `config/settings.json`: Operational environment (`app_env`), `Asia/Kolkata` timezone, XKDR AQ source settings (`ug/m3`, `PM2.5`/`PM10`), Open-Meteo `icon_global` weather settings (7 variables, `[24, 48, 72]` nominal leads), live DuckDB paths (`data/live/`), QA policy path, freshness thresholds (`aq_stale_after_hours`, `aq_offline_after_hours`, `weather_stale_after_hours`, `min_station_history_hours`), and logging settings.
+  - `config/stations.json`: Registry for `site_5106`, `site_5399`, and `site_5102` with exact coordinates and deduplicated `icon_global` (`grid_19.125_72.875`, `grid_19.25_72.875`) and `era5` (`grid_19.0_73.0`) grid mappings.
+  - `config/routing_policy.json`: Verified production routing matrix (`protocol x horizon x pollutant`) encoding `res_ctrl` vs `rolling_mean_168h` primary/fallback models and reliability downgrade tiers (`high`, `moderate`, `low`, `unavailable`), matching `docs/production_architecture_gap_analysis.md`.
+  - `src/config.py`: `load_app_config()` validates config schemas, `Asia/Kolkata` timezone, freshness bounds, station mappings, routing policies, and `XKDR_API_KEY` (via environment / `.env`, rejecting missing or placeholder keys when `require_secrets=True`) via `ConfigValidationError`.
+- **Typed Source Contracts (`src/contracts.py`):**
+  - `parse_ist_timestamp()` and `format_ist_timestamp()`: Enforces `Asia/Kolkata` (`+05:30`) timezone semantics, converts aware timestamps (e.g., UTC) to IST, and rejects ambiguous naive timestamps unless `assume_ist=True` (with Windows fixed-offset `+05:30` fallback when `tzdata` is absent).
+  - `AQObservationRecord`, `WeatherForecastRecord`, and `PredictionRecord`: Enforce parameter/unit/horizon/QA/reliability invariants, preserve raw values and `None` without zero-filling, track `missing_variables`, and carry full forecast-run and prediction provenance (`forecast_run_id`, `model_id`, `model_version`, `source_weather_run_id`, `aq_roll_mean_168h_available`, `fallback_used`, `reliability_tier`, `reliability_reasons`) with `.to_dict()` / `.from_dict()` round-trip serialization.
+- **Tests:** `tests/test_config_and_contracts.py` (`unittest`, 13 test methods; `68/68` full suite passing).
+
+### 3.26 Live Air Quality Ingestion (Phase 10B / Phase 2)
+
+Implemented operational hourly AQ ingestion from the XKDR `/v1/measurements` endpoint into DuckDB in `src/ingestion/live_aq_ingest.py`:
+
+- **API Retrieval & Resilience:** Queries configured stations (`site_5102`, `site_5106`, `site_5399`) and pollutants (`PM2.5`, `PM10`) with `agg=hourly`, `format=json`, IST date bounds, and Bearer token from `XKDR_API_KEY`. Retries transient HTTP `429`/`5xx` and network errors with exponential backoff (respecting `Retry-After`), fails fast on non-retryable `4xx` responses, and splits batched requests (per-station, then half-window) when `X-Truncated: true`.
+- **Contract Validation & Rejection Traceability:** Validates every row against `AQObservationRecord` (`src/contracts.py`), enforcing IST (`+05:30`) timestamps, `ug/m3` units, known stations, and `PM2.5`/`PM10` parameters while preserving `None` as `NULL` without zero-filling or interpolation. Invalid rows are persisted in `aq_ingestion_rejections` with `rejection_reason` and `raw_payload_json`.
+- **Operational DuckDB Storage (`data/live/aq_observations.duckdb`):** Single-writer transaction-safe upserts (`BEGIN TRANSACTION` / `COMMIT` / `ROLLBACK`) across `schema_metadata` (`schema_version=1`), `aq_observations` (keyed deterministically on `station_id|parameter_name|valid_timestamp_ist`), `aq_ingestion_rejections`, and `aq_ingestion_runs` (tracking `response_status`, `station_coverage_complete`, `missing_stations`, `records_received/accepted/rejected/inserted/updated/deduplicated`, `truncated`, and `error_message`).
+- **Tests & Smoke Test:** `tests/test_live_aq_ingestion.py` (`unittest`, 9 mocked test methods; `77/77` full suite passing). Live manual smoke test (`python -m src.ingestion.live_aq_ingest --lookback-hours 72`) confirmed end-to-end error handling and run logging when XKDR `/v1/measurements` returned `HTTP 500`.
+
 ---
 
 ## 5. Proposed Architecture: Caching & Data Flow (Draft)
