@@ -110,7 +110,16 @@ flowchart LR
 - ✅ Persistence and seasonal baseline models (`src/models/baselines.py`, `src/models/evaluate_baselines.py`, 240 metric rows, 25/25 tests).
 - ✅ First ML benchmark — `HistGradientBoostingRegressor` (`src/models/train_models.py`, `model_utils.py`, 12 models, validation-only evaluation, 30/30 tests).
 - ✅ Residual-target HGBR benchmark (`src/models/train_residual_models.py`, 12 models, matched-subset beats abs HGBR `28/36` & best baseline `20/36`, 49/49 tests).
-- ⬜ Chronological backtesting and evaluation at 24h, 48h, and 72h horizons.
+- ✅ ERA5 recency-weighted & rolling-window residual HGBR (`src/models/train_recency_residual_models.py`, 30 models, `hl_180d` `72h` `PM2.5` `+7.45%` RMSE, 52/52 tests).
+- ✅ Residual HGBR feature ablation (`src/models/train_feature_ablation.py`, 72 models across 6 arms, 54/54 tests).
+- ✅ Cross-experiment synthesis & candidate selection (`docs/model_selection_analysis.md`, pre-test audited on validation only; test split untouched).
+- ✅ Chronological backtesting and evaluation at 24h, 48h, and 72h horizons (`src/models/evaluate_final_test.py`, 30 frozen models, `data/processed/final_evaluation/`, 55/55 tests).
+- ✅ Post-test error diagnostics (`docs/post_test_error_diagnostics.md`).
+- ✅ Production forecasting architecture & readiness plan (`docs/production_forecasting_architecture.md`, read-only design).
+- ✅ Production architecture gap analysis & 10-phase roadmap (`docs/production_architecture_gap_analysis.md`, read-only).
+- ✅ Production Phase 1 — configuration & typed source contracts (`config/`, `src/config.py`, `src/contracts.py`, `.env.example`, `tests/test_config_and_contracts.py`, 68/68 tests).
+- ✅ Production Phase 2 — live AQ ingestion (`src/ingestion/live_aq_ingest.py`, `data/live/aq_observations.duckdb` schema, `tests/test_live_aq_ingestion.py`, 77/77 tests; live XKDR `/v1/measurements` smoke test returned `HTTP 500` and was logged cleanly).
+- ✅ XKDR live API investigation & operational AQ source evaluation (`docs/xkdr_live_api_investigation.md`, `docs/operational_aq_source_evaluation.md` — OpenAQ v3 recommended over `data.gov.in`/WAQI/XKDR for live 1h `ug/m3`).
 - ⬜ Forecast confidence and reliability assessment.
 
 #### 09. API, frontend & deployment
