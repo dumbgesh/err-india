@@ -361,6 +361,16 @@ The first machine-learning benchmark is implemented in `src/models/model_utils.p
 - **Validation-Only Outputs:** Saved under `data/processed/ml_experiments/hist_gradient_boosting/` (`12` `.joblib` models, `6` `val_predictions.parquet` files, `val_metrics.csv`, and `experiment_manifest.json` with `test_split_accessed=False`).
 - **Tests:** `tests/test_model_training.py` (`unittest`, 5 test methods; `30/30` full suite passing).
 
+### 3.21 Residual-Target ML Benchmark — HistGradientBoostingRegressor (Phase 09)
+
+Implemented in `src/models/train_residual_models.py` without modifying `train_models.py` or existing artifacts:
+
+- **Target & Reconstruction:** `residual_target = aq_value - aq_roll_mean_168h`; `prediction = predicted_residual + aq_roll_mean_168h` (unclipped, preserving `NULL` wherever `aq_roll_mean_168h` is `NULL`).
+- **Predictors:** The `38` declared numeric features excluding `aq_roll_mean_168h`, plus train-fitted `station_id` (`categorical_features=[38]`).
+- **Training & Evaluation:** `12` independent `HistGradientBoostingRegressor` models (same fixed hyperparameters) fit on eligible `train` rows with non-null `aq_roll_mean_168h` (`65.884s` total), evaluated strictly on `val` (`test_split_accessed=False`) across both `full_eligible` and `matched_subset` scopes.
+- **Outputs:** `data/processed/ml_experiments/hist_gradient_boosting_residual/` (`12` `.joblib` models, `6` `val_predictions.parquet` files, `val_metrics.csv`, `experiment_manifest.json`).
+- **Tests:** `tests/test_residual_model_training.py` (`unittest`, 3 test methods; `49/49` full suite passing).
+
 ---
 
 ## 5. Proposed Architecture: Caching & Data Flow (Draft)
