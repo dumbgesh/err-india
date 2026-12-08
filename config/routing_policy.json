@@ -1,0 +1,67 @@
+{
+  "operational_protocol": "icon_global",
+  "model_artifacts": {
+    "res_ctrl": {
+      "manifest_path": "data/processed/ml_experiments/hist_gradient_boosting_residual/experiment_manifest.json",
+      "models_dir": "data/processed/ml_experiments/hist_gradient_boosting_residual/models/icon_global_backtest"
+    },
+    "abs_hgbr": {
+      "manifest_path": "data/processed/ml_experiments/hist_gradient_boosting/experiment_manifest.json",
+      "models_dir": "data/processed/ml_experiments/hist_gradient_boosting/models/icon_global_backtest"
+    }
+  },
+  "routes": [
+    {
+      "horizon_hours": 24,
+      "parameter_name": "PM2.5",
+      "primary_model": "res_ctrl",
+      "fallback_chain": ["abs_hgbr", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    },
+    {
+      "horizon_hours": 24,
+      "parameter_name": "PM10",
+      "primary_model": "res_ctrl",
+      "fallback_chain": ["abs_hgbr", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    },
+    {
+      "horizon_hours": 48,
+      "parameter_name": "PM2.5",
+      "primary_model": "rolling_mean_168h",
+      "shadow_model": "res_ctrl",
+      "fallback_chain": ["res_ctrl", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    },
+    {
+      "horizon_hours": 48,
+      "parameter_name": "PM10",
+      "primary_model": "rolling_mean_168h",
+      "shadow_model": "res_ctrl",
+      "fallback_chain": ["res_ctrl", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    },
+    {
+      "horizon_hours": 72,
+      "parameter_name": "PM2.5",
+      "primary_model": "rolling_mean_168h",
+      "shadow_model": "res_ctrl",
+      "fallback_chain": ["res_ctrl", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    },
+    {
+      "horizon_hours": 72,
+      "parameter_name": "PM10",
+      "primary_model": "rolling_mean_168h",
+      "shadow_model": "res_ctrl",
+      "fallback_chain": ["res_ctrl", "origin_persistence"],
+      "missing_reference_fallback": "abs_hgbr",
+      "missing_weather_fallback": "rolling_mean_168h"
+    }
+  ]
+}
