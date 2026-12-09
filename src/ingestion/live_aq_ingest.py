@@ -98,7 +98,43 @@ def init_live_aq_db(conn: duckdb.DuckDBPyConnection) -> None:
             sample_count INTEGER,
             requested_at_ist VARCHAR NOT NULL,
             ingested_at_ist VARCHAR NOT NULL,
-            run_id VARCHAR NOT NULL
+            run_id VARCHAR NOT NULL,
+            source_location_id VARCHAR,
+            source_sensor_id VARCHAR,
+            source_timestamp_raw VARCHAR,
+            source_owner VARCHAR,
+            source_provider VARCHAR,
+            license_status VARCHAR
+        );
+        """
+    )
+    for col_name, col_type in (
+        ("source_location_id", "VARCHAR"),
+        ("source_sensor_id", "VARCHAR"),
+        ("source_timestamp_raw", "VARCHAR"),
+        ("source_owner", "VARCHAR"),
+        ("source_provider", "VARCHAR"),
+        ("license_status", "VARCHAR"),
+    ):
+        conn.execute(
+            f"ALTER TABLE aq_observations ADD COLUMN IF NOT EXISTS {col_name} {col_type};"
+        )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS aq_sensor_freshness (
+            sensor_key VARCHAR PRIMARY KEY,
+            station_id VARCHAR NOT NULL,
+            parameter_name VARCHAR NOT NULL,
+            source VARCHAR NOT NULL,
+            source_location_id VARCHAR NOT NULL,
+            source_sensor_id VARCHAR NOT NULL,
+            enabled BOOLEAN NOT NULL,
+            freshness_status VARCHAR NOT NULL,
+            newest_measurement_ist VARCHAR,
+            data_age_hours DOUBLE,
+            checked_at_ist VARCHAR NOT NULL,
+            run_id VARCHAR NOT NULL,
+            notes VARCHAR
         );
         """
     )

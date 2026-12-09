@@ -10,6 +10,8 @@ __pycache__/
 data/raw/*
 data/processed/*
 data/external/*
+data/live/*.duckdb
+data/live/*.duckdb.wal
 
 # Jupyter
 .ipynb_checkpoints/

@@ -102,6 +102,12 @@ class AQObservationRecord:
     qa_category: str = "unscreened"
     is_training_target_valid: bool = False
     is_primary_training_eligible: bool = False
+    source_location_id: str | None = None
+    source_sensor_id: str | None = None
+    source_timestamp_raw: str | None = None
+    source_owner: str | None = None
+    source_provider: str | None = None
+    license_status: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "station_id", _require_non_empty_str(self.station_id, "station_id"))
@@ -125,7 +131,7 @@ class AQObservationRecord:
             raise ContractValidationError(f"Invalid qa_category: {self.qa_category}")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "station_id": self.station_id,
             "parameter_name": self.parameter_name,
             "valid_timestamp_ist": format_ist_timestamp(self.valid_timestamp_ist),
@@ -137,6 +143,18 @@ class AQObservationRecord:
             "is_training_target_valid": self.is_training_target_valid,
             "is_primary_training_eligible": self.is_primary_training_eligible,
         }
+        for opt_key in (
+            "source_location_id",
+            "source_sensor_id",
+            "source_timestamp_raw",
+            "source_owner",
+            "source_provider",
+            "license_status",
+        ):
+            val = getattr(self, opt_key)
+            if val is not None:
+                payload[opt_key] = val
+        return payload
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], assume_ist: bool = False) -> AQObservationRecord:
@@ -151,6 +169,12 @@ class AQObservationRecord:
             qa_category=data.get("qa_category", "unscreened"),
             is_training_target_valid=bool(data.get("is_training_target_valid", False)),
             is_primary_training_eligible=bool(data.get("is_primary_training_eligible", False)),
+            source_location_id=data.get("source_location_id"),
+            source_sensor_id=data.get("source_sensor_id"),
+            source_timestamp_raw=data.get("source_timestamp_raw"),
+            source_owner=data.get("source_owner"),
+            source_provider=data.get("source_provider"),
+            license_status=data.get("license_status"),
         )
 
 

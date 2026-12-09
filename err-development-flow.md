@@ -120,6 +120,12 @@ flowchart LR
 - ✅ Production Phase 1 — configuration & typed source contracts (`config/`, `src/config.py`, `src/contracts.py`, `.env.example`, `tests/test_config_and_contracts.py`, 68/68 tests).
 - ✅ Production Phase 2 — live AQ ingestion (`src/ingestion/live_aq_ingest.py`, `data/live/aq_observations.duckdb` schema, `tests/test_live_aq_ingestion.py`, 77/77 tests; live XKDR `/v1/measurements` smoke test returned `HTTP 500` and was logged cleanly).
 - ✅ XKDR live API investigation & operational AQ source evaluation (`docs/xkdr_live_api_investigation.md`, `docs/operational_aq_source_evaluation.md` — OpenAQ v3 recommended over `data.gov.in`/WAQI/XKDR for live 1h `ug/m3`).
+- ✅ OpenAQ v3 operational source verification (`docs/openaq_station_verification.md` — `CONDITIONAL`: `site_5102` & `site_5399` verified active at `0.000 km` with `86%–88%` 30d coverage; `site_5106` stale since May 2026; `licenses: null` requires explicit dual attribution).
+- ✅ OpenAQ v3 live AQ ingestion adapter (`src/ingestion/openaq_live_ingest.py`, pinned sensor mappings in `config/stations.json`, per-sensor freshness in `aq_sensor_freshness`, `site_5106` disabled, `tests/test_openaq_live_ingestion.py`, 86/86 tests; end-to-end live smoke test + idempotency verified on `data/live/aq_observations.duckdb`).
+- ✅ Production Phase 3 — live ICON Global weather ingestion (`src/ingestion/live_weather_ingest.py`, `data/live/weather_forecasts.duckdb`, 2 unique grid cells deduplicated, single-run isolation, `tests/test_live_weather_ingestion.py`, 92/92 tests; live smoke test `192` rows across `96h` horizon).
+- ✅ Production Phase 5 — incremental live feature generation (`src/features/live_features.py`, `data/live/live_features.duckdb`, 39 declared inputs reused, anti-leakage & single-run guards, `tests/test_live_features.py`, 94/94 tests).
+- ✅ Production Phase 6 — production AQ forecast inference & routing (`src/models/live_inference.py`, `data/live/forecasts_serving.duckdb`, 12 SHA-256-verified `icon_global_backtest` artifacts, `tests/test_live_inference.py`, 97/97 tests).
+- ✅ Production Phase 8 — CPCB National AQI calculation & observed/forecast proxy separation (`config/cpcb_aqi_breakpoints.json`, `src/aqi/cpcb_aqi.py`, `observed_aqi_snapshots`, `forecast_aqi_proxies`, `tests/test_cpcb_aqi.py`, 101/101 tests).
 - ⬜ Forecast confidence and reliability assessment.
 
 #### 09. API, frontend & deployment

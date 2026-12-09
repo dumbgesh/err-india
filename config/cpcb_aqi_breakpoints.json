@@ -1,0 +1,43 @@
+{
+  "methodology": "CPCB National Air Quality Index (IND-AQI)",
+  "source_reference": "Central Pollution Control Board (CPCB), National Air Quality Index (CUPS/82/2014-15)",
+  "averaging_period_hours": 24,
+  "min_hourly_observations_24h": 16,
+  "min_pollutants_official_aqi": 3,
+  "mandatory_particulate_pollutants": ["PM2.5", "PM10"],
+  "expected_unit": "ug/m3",
+  "categories": [
+    {"name": "Good", "i_lo": 0, "i_hi": 50},
+    {"name": "Satisfactory", "i_lo": 51, "i_hi": 100},
+    {"name": "Moderate", "i_lo": 101, "i_hi": 200},
+    {"name": "Poor", "i_lo": 201, "i_hi": 300},
+    {"name": "Very Poor", "i_lo": 301, "i_hi": 400},
+    {"name": "Severe", "i_lo": 401, "i_hi": 500}
+  ],
+  "pollutants": {
+    "PM2.5": {
+      "unit": "ug/m3",
+      "averaging_hours": 24,
+      "upper_unbounded_above": 250,
+      "breakpoints": [
+        {"category": "Good", "bp_lo": 0, "bp_hi": 30, "i_lo": 0, "i_hi": 50},
+        {"category": "Satisfactory", "bp_lo": 31, "bp_hi": 60, "i_lo": 51, "i_hi": 100},
+        {"category": "Moderate", "bp_lo": 61, "bp_hi": 90, "i_lo": 101, "i_hi": 200},
+        {"category": "Poor", "bp_lo": 91, "bp_hi": 120, "i_lo": 201, "i_hi": 300},
+        {"category": "Very Poor", "bp_lo": 121, "bp_hi": 250, "i_lo": 301, "i_hi": 400}
+      ]
+    },
+    "PM10": {
+      "unit": "ug/m3",
+      "averaging_hours": 24,
+      "upper_unbounded_above": 430,
+      "breakpoints": [
+        {"category": "Good", "bp_lo": 0, "bp_hi": 50, "i_lo": 0, "i_hi": 50},
+        {"category": "Satisfactory", "bp_lo": 51, "bp_hi": 100, "i_lo": 51, "i_hi": 100},
+        {"category": "Moderate", "bp_lo": 101, "bp_hi": 250, "i_lo": 101, "i_hi": 200},
+        {"category": "Poor", "bp_lo": 251, "bp_hi": 350, "i_lo": 201, "i_hi": 300},
+        {"category": "Very Poor", "bp_lo": 351, "bp_hi": 430, "i_lo": 301, "i_hi": 400}
+      ]
+    }
+  }
+}

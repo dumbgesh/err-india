@@ -639,7 +639,52 @@ Read-only diagnostics (`docs/post_test_error_diagnostics.md`) on the locked test
 
 ---
 
-## 28. Important Data Principles
+## 28. OpenAQ v3 Operational Source Verification (`2026-12-09 IST`)
+
+Read-only verification (`docs/openaq_station_verification.md`) against `https://api.openaq.org/v3` (`X-API-Key` authenticated, `HTTP 200`, `60 req/min` limit) established:
+- **Exact Coordinate Matches (`0.000 km`):** All three ERR stations map at `0.000 km` to OpenAQ CPCB locations: `site_5102` (`11611`, Malad West - IITM), `site_5106` (`6987`, Vile Parle West - MPCB), and `site_5399` (`12024`, Chakala-Andheri East - IITM).
+- **Sensor Availability & Coverage (`30d` / `7d` hourly in `µg/m³`, `0` nulls, `0` duplicates):**
+  - `site_5102` (`PM2.5` `12236426`, `PM10` `12236425`): **Operational** (`86.81%` / `87.64%` 30d; `70.83%` / `69.64%` 7d; newest `2026-12-09 08:30 IST` = `1.63h` old at `10:07 IST`).
+  - `site_5399` (`PM2.5` `12442196`, `PM10` `12442195`): **Operational with lag** (`87.08%` / `86.39%` 30d; `74.40%` / `74.40%` 7d; newest `2026-12-08 18:15/20:15 IST` = `15.88h`/`13.88h` old, even though location-level `datetimeLast` showed `08:45 IST`).
+  - `site_5106` (`PM2.5` `12235851`, `PM10` `12235850`): **Discontinued/stale** (`datetimeLast` `2026-05-30` / `2026-05-21`; `0.00%` coverage in 7d and 30d).
+- **Licensing Gap:** All inspected CPCB OpenAQ locations returned `licenses: null` in API metadata, requiring explicit OpenAQ + CPCB/IITM/MPCB attribution.
+- **Operational Adapter Safeguard (`src/ingestion/openaq_live_ingest.py`):** Per-sensor freshness is enforced on actual measurement timestamps (`aq_sensor_freshness`), `site_5106` remains disabled by default, and stale/offline sensor rows are excluded from `aq_observations` (`allow_stale=False`) so lagging feeds cannot masquerade as current observations.
+- **End-to-End Live Smoke Test (`2026-12-09 12:57 IST`):** Two consecutive `--lookback-hours 72` runs into `data/live/aq_observations.duckdb` verified live persistence and idempotency: Run 1 (`b3bd4c80e75b4d6d86a14aa60f13b764`, `partial_success`) inserted `94` fresh `site_5102` rows (`47` `PM2.5` + `47` `PM10` through `11:00 IST`, `1.96h` old) while excluding `site_5399` (`stale`, `18.96h`/`16.96h` old, `98` rows logged in 2 rejection records) and skipping disabled `site_5106`. Run 2 (`bcda0feac632467bbd85525759490e46`) updated `94` and inserted `0` (`94/94` unique keys, prior failed XKDR run `5d5c2ec1...` preserved). This confirms end-to-end smoke-test behaviour, not continuous reliability.
+
+---
+
+## 29. Live ICON Global Weather Ingestion Verification (`2026-12-09 IST`)
+
+- **Open-Meteo `icon_global` Operational Endpoint (`https://api.open-meteo.com/v1/forecast`):** Live verification (`2026-12-09 13:03 IST`, run `0cc0c794cc2640a8bd68c32b4f37b312`) confirmed `HTTP 200` across both unique grid cells (`grid_19.125_72.875` and `grid_19.25_72.875`), returning `96` hourly steps (`2026-12-09 00:00` to `2026-12-12 23:00 IST`, `81.94h` forward horizon from fetch) with `0` nulls and `0` OOB values across all 7 required variables (`temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `wind_direction_10m`, `precipitation`, `surface_pressure`, `cloud_cover`).
+- **Source Limitations:** Open-Meteo `/v1/forecast` does **not** expose an `issue_time` / initialization timestamp (`issue_time_ist` is stored as `NULL`), and coordinates snap slightly (`19.125, 72.875` → `19.118628, 72.845474`). Forecast run identity is anchored by `forecast_run_id` and `fetched_at_ist`, with `CrossRunMixError` guards preventing cross-run feature mixing.
+
+---
+
+## 30. Incremental Live Feature Generation Smoke Test (`2026-12-09 IST`)
+
+- **Live Feature Pipeline (`src/features/live_features.py`):** Running `python -m src.features.live_features --forecast-origin-ist 2026-12-09T14:00:00+05:30` (`feature_run_id=8214631be7ff4b85ad1a8910ef3a8cbd`) against `data/live/aq_observations.duckdb` and `data/live/weather_forecasts.duckdb` (`icon_global_20261209T130340_ist`, fetched `13:03:40 IST`) generated `18` rows in `data/live/live_features.duckdb`:
+  - `site_5102` (`PM2.5` & `PM10`, `24h`/`48h`/`72h`): `aq_freshness_status='fresh'`, `aq_roll_count_168h=47`, `aq_roll_mean_168h_available=True`, `aq_history_sufficient=True` (`>= 24h`), `missing_features_count=4` (`aq_origin_lag_0h`, `1h`, `168h`, `aq_origin_diff_24h` absent due to 3h lag to `11:00 IST` and `72h` lookback).
+  - `site_5106` (`disabled`) and `site_5399` (`stale`): `aq_roll_count_168h=0`, `aq_roll_mean_168h_available=False`, `missing_features_count=11` (all nullable AQ features preserved as `NULL`).
+- **Fetch-Time Leakage Guard Verified:** Running without an explicit post-fetch origin (`13:00:00 IST` < `13:03:40 IST`) raised `LiveFeatureGenerationError`, confirming weather runs fetched after `forecast_origin_ist` are rejected.
+
+---
+
+## 31. Production AQ Forecast Inference Smoke Test (`2026-12-09 IST`)
+
+- **Live Inference (`src/models/live_inference.py`):** Running `python -m src.models.live_inference` (`inference_run_id=58a7b4603c2c4723bb6a710774ef3d5b`, `feature_run_id=8214631be7ff4b85ad1a8910ef3a8cbd`, `forecast_origin_ist=2026-12-09T14:00:00+05:30`) verified SHA-256 checksums for all 12 `icon_global_backtest` models and wrote `18` rows to `data/live/forecasts_serving.duckdb`:
+  - `site_5102` (`6` available, `reliability_tier='moderate'` due to `missing_aq_origin_lag_0h` and `partial_168h_window` `47/168`): `PM2.5` `24h=58.24` (`res_ctrl`), `48h/72h=79.15` (`rolling_mean_168h`, shadow `res_ctrl=53.70/62.32`); `PM10` `24h=103.33` (`res_ctrl`), `48h/72h=137.42` (`rolling_mean_168h`, shadow `res_ctrl=114.76/92.95`).
+  - `site_5106` (`6` `unavailable`: `aq_station_disabled`, `insufficient_station_history`) and `site_5399` (`6` `unavailable`: `stale_aq_observations`, `insufficient_station_history`).
+
+---
+
+## 32. CPCB AQI Calculation & Observed/Forecast Verification (`2026-12-09 IST`)
+
+- **Official Eligibility vs. 2-Pollutant Scope (`src/aqi/cpcb_aqi.py`):** CPCB NAQI requires `>= 16` valid hourly readings in 24h per pollutant and `>= 3` pollutants (including `PM2.5` or `PM10`) for an official overall AQI. Because ERR covers `PM2.5` and `PM10` only (`<= 2` pollutants), `is_official_cpcb_aqi` remains `False` (`official_aqi=NULL`) and partial indicators are reported separately from point-hour forecast proxies (`aqi_mode="instantaneous_subindex_proxy"`).
+- **Live Verification (`as_of=2026-12-09T11:00:00+05:30`):** `site_5102` met the `>= 16h` rule (`22/24` hours for both `PM2.5` and `PM10`), yielding observed `pm_partial_sub_index=190` (`Moderate`, dominant `PM2.5`), while `site_5106` and `site_5399` (`0/24` hours) remained `unavailable`. Forecast point-hour proxies for `site_5102` (`24h=102` `PM10`, `48h/72h=162` `PM2.5`) were persisted separately in `forecast_aqi_proxies`.
+
+---
+
+## 33. Important Data Principles
 
 - Never replace missing pollutant measurements with zero automatically.
 - Preserve original station IDs and source information.
