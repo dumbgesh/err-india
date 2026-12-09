@@ -421,6 +421,60 @@ Implemented operational hourly AQ ingestion from the XKDR `/v1/measurements` end
 - **Operational DuckDB Storage (`data/live/aq_observations.duckdb`):** Single-writer transaction-safe upserts (`BEGIN TRANSACTION` / `COMMIT` / `ROLLBACK`) across `schema_metadata` (`schema_version=1`), `aq_observations` (keyed deterministically on `station_id|parameter_name|valid_timestamp_ist`), `aq_ingestion_rejections`, and `aq_ingestion_runs` (tracking `response_status`, `station_coverage_complete`, `missing_stations`, `records_received/accepted/rejected/inserted/updated/deduplicated`, `truncated`, and `error_message`).
 - **Tests & Smoke Test:** `tests/test_live_aq_ingestion.py` (`unittest`, 9 mocked test methods; `77/77` full suite passing). Live manual smoke test (`python -m src.ingestion.live_aq_ingest --lookback-hours 72`) confirmed end-to-end error handling and run logging when XKDR `/v1/measurements` returned `HTTP 500`.
 
+### 3.27 OpenAQ v3 Live AQ Ingestion Adapter (Phase 10B / Phase 2B)
+
+Implemented the verified OpenAQ v3 hourly ingestion adapter in `src/ingestion/openaq_live_ingest.py`, integrated with `config/`, `src/config.py`, `src/contracts.py`, and `data/live/aq_observations.duckdb`:
+
+- **Pinned Station & Sensor Registry (`config/stations.json`, `config/settings.json`):**
+  - `site_5102` (`11611`): `enabled=true`, `PM2.5=12236426`, `PM10=12236425`.
+  - `site_5399` (`12024`): `enabled=true`, `PM2.5=12442196`, `PM10=12442195`.
+  - `site_5106` (`6987`): `enabled=false` (`discontinued_stale_since_may_2026`), `PM2.5=12235851`, `PM10=12235850`.
+  - Dynamic sensor discovery/substitution is disabled; `OPENAQ_API_KEY` is read from `.env` and sent via `X-API-Key` without logging.
+- **Hourly Ingestion, Validation & Provenance:** Queries `GET /v3/sensors/{sensor_id}/measurements/hourly` with pagination (`limit=1000`), `429`/`5xx` exponential backoff retries, and fail-fast on `400`/`401`/`403`/`404`/`422`. Normalizes `µg/m³` -> `ug/m3` and `pm25`/`pm10` -> `PM2.5`/`PM10`, converts UTC/offset timestamps to `Asia/Kolkata` (`+05:30`), preserves `None` as `NULL`, and stores provenance (`source_location_id`, `source_sensor_id`, `source_timestamp_raw`, `source_owner`, `source_provider`, `license_status`) in `aq_observations`.
+- **Per-Sensor Freshness & Routing Safeguards:** Evaluates `fresh` (`<= aq_stale_after_hours`), `stale` (`<= aq_offline_after_hours`), `offline`, and `disabled` from actual retrieved measurement timestamps (not location-level `datetimeLast`) into `aq_sensor_freshness`. Stale/offline sensor batches are excluded from `aq_observations` by default (`allow_stale=False`) and logged in `aq_ingestion_rejections`, preserving downstream `missing_168h_reference` and stale-data routing safeguards.
+- **Licensing Metadata:** Preserves `license_status="unresolved_null_in_api_metadata"` and explicit `attribution_required` (`OpenAQ`, `CPCB`, `IITM`/`MPCB`) without claiming unrestricted redistribution.
+- **Tests:** `tests/test_openaq_live_ingestion.py` (`unittest`, 9 test methods; `86/86` full suite passing).
+- **End-to-End Live Smoke Test (`2026-12-09 12:57 IST`):** Executed `python -m src.ingestion.openaq_live_ingest --lookback-hours 72` twice against the live OpenAQ v3 API (`data/live/aq_observations.duckdb`). Run 1 (`b3bd4c80e75b4d6d86a14aa60f13b764`) persisted `94` fresh `site_5102` rows (`47` `PM2.5`, `47` `PM10`, `1.96h` old, `ug/m3`, IST `+05:30`), excluded `site_5399` as `stale` (`18.96h` `PM2.5`, `16.96h` `PM10`), and kept `site_5106` `disabled`. Run 2 (`bcda0feac632467bbd85525759490e46`) verified idempotency (`0` inserted, `94` updated, `94` distinct keys). Note: this verifies a single end-to-end smoke test, not continuous unattended operation.
+
+### 3.28 Live ICON Global Weather Ingestion (Phase 10C / Phase 3)
+
+Implemented operational weather forecast ingestion from Open-Meteo (`https://api.open-meteo.com/v1/forecast`, `models=icon_global`, `forecast_days=4`, `timezone=Asia/Kolkata`) in `src/ingestion/live_weather_ingest.py`:
+
+- **Unique Grid Deduplication:** Deduplicates the 3 Mumbai stations onto 2 unique `icon_global` grid cells (`grid_19.125_72.875` shared by `site_5106` and `site_5399`; `grid_19.25_72.875` for `site_5102`), fetching once per unique grid cell and storing station-to-grid mappings in `weather_grid_mappings`.
+- **Forecast Run Identity & Cross-Run Isolation:** Anchors each fetch with `fetched_at_ist` and `forecast_run_id` (`icon_global_<YYYYMMDDTHHMMSS>_ist`), stores `issue_time_ist = NULL` explicitly (since Open-Meteo `/v1/forecast` does not expose model initialization timestamps), and enforces single-run queries (`query_single_run_grid_series()`, `assert_single_forecast_run()` raising `CrossRunMixError`).
+- **Validation & DuckDB Storage (`data/live/weather_forecasts.duckdb`):** Validates `timezone=Asia/Kolkata` (`utc_offset_seconds=19800`), expected hourly units (`°C`, `%`, `km/h`, `°`, `mm`, `hPa`), all 7 weather variables, and physical bounds (`PHYSICAL_BOUNDS`), preserving `None` as `NULL` without zero-filling. Tracks `weather_grid_availability` and `weather_ingestion_runs`, marking incomplete runs (`<96h` or missing variables/grids) as `partial_success` or `failed`. Isolated from historical ERA5 and archived ICON datasets.
+- **Tests & Smoke Test:** `tests/test_live_weather_ingestion.py` (`unittest`, 6 test methods; `92/92` full suite passing). Live smoke test (`python -m src.ingestion.live_weather_ingest`, run `0cc0c794cc2640a8bd68c32b4f37b312`) succeeded across both unique grids (`192` rows, `96h` per grid through `2026-12-12T23:00:00+05:30`, `81.94h` horizon from fetch, `0` missing/OOB cells).
+
+### 3.29 Incremental Live Feature Generation (Phase 10D / Phase 5)
+
+Implemented incremental live feature generation in `src/features/live_features.py`, reading read-only from `data/live/aq_observations.duckdb` and `data/live/weather_forecasts.duckdb` and writing idempotently into isolated `data/live/live_features.duckdb`:
+
+- **Reused Feature Definitions:** Uses `load_declared_feature_cols()` (`data/processed/model_features/feature_manifest.json`, 39 declared numeric/boolean predictors), `temporal_select_sql()` (`src/features/temporal.py`, 11 temporal/cyclical features), `build_weather_features_cte()` (`src/features/weather.py`, 7 raw + 7 derived weather features), and elapsed-time AQ lag/rolling semantics (`src/features/air_quality.py`, 14 AQ features) without generating future `aq_value` targets.
+- **Leakage & Run-Identity Safeguards:** Enforces `aq_observations.valid_timestamp_ist <= forecast_origin_ist` (excluding `confirmed_invalid`/`strongly_suspicious` QA categories), enforces `fetched_at_ist <= forecast_origin_ist` on weather runs, selects a single `forecast_run_id` (`assert_single_forecast_run()`), and preserves `issue_time_ist = NULL` semantics.
+- **Station Availability & Missing-Data Preservation:** Uses `fresh` `site_5102` observations, excludes stale `site_5399` and disabled `site_5106` AQ inputs without fabricating history, preserves `NULL`s natively, and records `aq_freshness_status`, `aq_roll_mean_168h_available`, `aq_history_sufficient`, `missing_features_json`, and provenance per `(forecast_origin_ist, station_id, parameter_name, horizon_hours, forecast_run_id)`.
+- **Tests & Smoke Test:** `tests/test_live_features.py` (`unittest`, 2 comprehensive test methods; `94/94` full suite passing). Live smoke test (`python -m src.features.live_features --forecast-origin-ist 2026-12-09T14:00:00+05:30`, `feature_run_id=8214631be7ff4b85ad1a8910ef3a8cbd`) generated `18` rows (`3` stations × `2` pollutants × `3` horizons) anchored to `icon_global_20261209T130340_ist`.
+
+### 3.30 Production AQ Forecast Inference (Phase 10E / Phase 6)
+
+Implemented routed station-level forecast inference in `src/models/live_inference.py`, reading from `data/live/live_features.duckdb` (`read_only=True`) and persisting versioned predictions into isolated `data/live/forecasts_serving.duckdb`:
+
+- **Verified Artifact Loading:** Loads the 12 frozen `icon_global_backtest` `.joblib` bundles (`6` `res_ctrl` using 38 numeric features + `station_id`, `6` `abs_hgbr` using 39 numeric features + `station_id`), verifies SHA-256 checksums against `experiment_manifest.json` before `joblib.load()`, unwraps bundle estimators cleanly, and reconstructs residual predictions as `aq_roll_mean_168h + r_hat`.
+- **Policy-Driven Routing (`config/routing_policy.json`):**
+  - `24h` (`PM2.5`, `PM10`): primary `res_ctrl`, fallback chain `["abs_hgbr", "origin_persistence"]`.
+  - `48h` & `72h` (`PM2.5`, `PM10`): primary `rolling_mean_168h` with `res_ctrl` shadow evaluation, fallback chain `["res_ctrl", "origin_persistence"]`.
+  - Missing `aq_roll_mean_168h` routes to `abs_hgbr` (`reliability_tier="low"`); all 7 weather vars missing routes to `rolling_mean_168h` (`reliability_tier="low"`); disabled, offline, stale, or insufficient-history stations emit explicit `unavailable` records (`prediction_value=NULL`, `reliability_tier="unavailable"`).
+- **Serving Schema (`data/live/forecasts_serving.duckdb`):** `schema_metadata`, `aq_predictions` (validated via `PredictionRecord`, carrying `inference_run_id`, `feature_run_id`, `source_weather_run_id`, `routing_decision`, `fallback_used`, `availability_status`, `reliability_tier`, `reliability_reasons_json`, `shadow_model_id`, `shadow_prediction_value`), and `inference_runs`.
+- **Tests & Smoke Test:** `tests/test_live_inference.py` (`unittest`, 3 test methods; `97/97` full suite passing). Live smoke test (`inference_run_id=58a7b4603c2c4723bb6a710774ef3d5b`) evaluated `18` rows (`6` `available` for `site_5102` at `moderate` reliability, `12` `unavailable` for `site_5106` and `site_5399`).
+
+### 3.31 CPCB National AQI Calculation & Proxy Separation (Phase 10F / Phase 8)
+
+Implemented official CPCB National Air Quality Index (CUPS/82/2014-15) sub-index calculation, data-sufficiency checks, and observed-vs-forecast separation in `config/cpcb_aqi_breakpoints.json` and `src/aqi/cpcb_aqi.py`:
+
+- **Authoritative Breakpoints (`config/cpcb_aqi_breakpoints.json`):** `PM2.5` (`0–30`, `31–60`, `61–90`, `91–120`, `121–250`, `>250` Severe) and `PM10` (`0–50`, `51–100`, `101–250`, `251–350`, `351–430`, `>430` Severe) in `ug/m3`, using half-up integer rounding and piecewise linear interpolation. Concentrations above `250`/`430` are flagged `exceeds_defined_upper_breakpoint=True` (`category="Severe"`, `sub_index=NULL`) without inventing unofficial upper breakpoints.
+- **Official Sufficiency Rules:** Sub-indices require `>= 16` valid hourly observations in the 24h window (`[as_of - 23h, as_of]`). Official overall CPCB AQI requires `>= 3` eligible pollutants including at least one of `PM2.5` or `PM10`; because ERR models only `PM2.5` and `PM10`, `is_official_cpcb_aqi` is `False` (`official_aqi=NULL`, `official_status="insufficient_pollutants_for_official_cpcb_aqi"`), while reporting `pm_partial_sub_index` and `dominant_particulate_pollutant`.
+- **Observed vs. Forecast Separation (`data/live/forecasts_serving.duckdb`):** Persists observed 24h AQI into `observed_aqi_snapshots` (`input_type="observed_24h_mean"`) separately from point-hour forecast proxies in `forecast_aqi_proxies` (`input_type="forecast_point_hour_proxy"`, `aqi_mode="instantaneous_subindex_proxy"`, `is_official_cpcb_aqi=False`).
+- **Tests & Smoke Test:** `tests/test_cpcb_aqi.py` (`unittest`, 4 test methods; `101/101` full suite passing). Live check (`as_of=2026-12-09T11:00:00+05:30`) produced `site_5102` observed `22/24`h `pm_partial_sub_index=190` (`PM2.5` dominant) and forecast proxies `102`/`162`/`162` (`moderate`), with `site_5106` and `site_5399` `unavailable`.
+
 ---
 
 ## 5. Proposed Architecture: Caching & Data Flow (Draft)
