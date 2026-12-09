@@ -12,7 +12,25 @@
       "icon_grid_lon": 72.875,
       "era5_grid_id": "grid_19.25_73.0",
       "era5_grid_lat": 19.25,
-      "era5_grid_lon": 73.0
+      "era5_grid_lon": 73.0,
+      "openaq": {
+        "enabled": true,
+        "disabled_reason": null,
+        "location_id": 11611,
+        "location_name": "Malad West, Mumbai - IITM",
+        "owner": "Indian Institute of Tropical Meteorology",
+        "provider": "CPCB",
+        "license_status": "unresolved_null_in_api_metadata",
+        "attribution_required": [
+          "OpenAQ",
+          "CPCB",
+          "Indian Institute of Tropical Meteorology"
+        ],
+        "sensors": {
+          "PM2.5": 12236426,
+          "PM10": 12236425
+        }
+      }
     },
     {
       "station_id": "site_5106",
@@ -24,7 +42,25 @@
       "icon_grid_lon": 72.875,
       "era5_grid_id": "grid_19.0_73.0",
       "era5_grid_lat": 19.0,
-      "era5_grid_lon": 73.0
+      "era5_grid_lon": 73.0,
+      "openaq": {
+        "enabled": false,
+        "disabled_reason": "discontinued_stale_since_may_2026",
+        "location_id": 6987,
+        "location_name": "Vile Parle West, Mumbai - MPCB",
+        "owner": "Maharashtra Pollution Control Board",
+        "provider": "CPCB",
+        "license_status": "unresolved_null_in_api_metadata",
+        "attribution_required": [
+          "OpenAQ",
+          "CPCB",
+          "Maharashtra Pollution Control Board"
+        ],
+        "sensors": {
+          "PM2.5": 12235851,
+          "PM10": 12235850
+        }
+      }
     },
     {
       "station_id": "site_5399",
@@ -36,7 +72,25 @@
       "icon_grid_lon": 72.875,
       "era5_grid_id": "grid_19.0_73.0",
       "era5_grid_lat": 19.0,
-      "era5_grid_lon": 73.0
+      "era5_grid_lon": 73.0,
+      "openaq": {
+        "enabled": true,
+        "disabled_reason": null,
+        "location_id": 12024,
+        "location_name": "Chakala-Andheri East, Mumbai - IITM",
+        "owner": "Indian Institute of Tropical Meteorology",
+        "provider": "CPCB",
+        "license_status": "unresolved_null_in_api_metadata",
+        "attribution_required": [
+          "OpenAQ",
+          "CPCB",
+          "Indian Institute of Tropical Meteorology"
+        ],
+        "sensors": {
+          "PM2.5": 12442196,
+          "PM10": 12442195
+        }
+      }
     }
   ]
 }
