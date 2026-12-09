@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -12,11 +12,26 @@ from dotenv import load_dotenv
 DEFAULT_CONFIG_DIR = Path("config")
 ALLOWED_APP_ENVS: frozenset[str] = frozenset({"development", "staging", "production", "test"})
 ALLOWED_LOG_LEVELS: frozenset[str] = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
-PLACEHOLDER_API_KEYS: frozenset[str] = frozenset({"", "your_api_key_here", "changeme"})
+PLACEHOLDER_API_KEYS: frozenset[str] = frozenset(
+    {"", "your_api_key_here", "your_openaq_api_key_here", "changeme"}
+)
 
 
 class ConfigValidationError(ValueError):
     """Raised when operational configuration or required environment variables are invalid."""
+
+
+@dataclass(frozen=True)
+class OpenAQStationConfig:
+    enabled: bool
+    disabled_reason: str | None
+    location_id: int
+    location_name: str
+    owner: str
+    provider: str
+    license_status: str
+    attribution_required: tuple[str, ...]
+    sensors: dict[str, int]
 
 
 @dataclass(frozen=True)
@@ -31,6 +46,7 @@ class StationConfig:
     era5_grid_id: str
     era5_grid_lat: float
     era5_grid_lon: float
+    openaq: OpenAQStationConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +61,8 @@ class AppConfig:
     logging: dict[str, str]
     stations: tuple[StationConfig, ...]
     routing_policy: dict[str, Any]
+    openaq_api_key: str | None = None
+    openaq_source: dict[str, Any] = field(default_factory=dict)
 
     def get_station(self, station_id: str) -> StationConfig:
         for st in self.stations:
@@ -67,6 +85,7 @@ def load_app_config(
     env: Mapping[str, str] | None = None,
     use_dotenv: bool = True,
     require_secrets: bool = True,
+    require_openaq_secret: bool = False,
 ) -> AppConfig:
     """Load and validate centralized ERR operational configuration."""
     if use_dotenv and env is None:
@@ -99,6 +118,15 @@ def load_app_config(
             "Missing or placeholder XKDR_API_KEY environment variable."
         )
 
+    openaq_key = env_map.get("OPENAQ_API_KEY")
+    openaq_key_clean = openaq_key.strip() if openaq_key is not None else None
+    if require_openaq_secret and (
+        openaq_key_clean is None or openaq_key_clean in PLACEHOLDER_API_KEYS
+    ):
+        raise ConfigValidationError(
+            "Missing or placeholder OPENAQ_API_KEY environment variable."
+        )
+
     log_cfg = dict(settings.get("logging", {}))
     log_level = str(env_map.get("ERR_LOG_LEVEL") or log_cfg.get("level", "")).strip().upper()
     if log_level not in ALLOWED_LOG_LEVELS:
@@ -108,9 +136,17 @@ def load_app_config(
     log_cfg["level"] = log_level
 
     aq_source = dict(settings.get("aq_source", {}))
+    openaq_source = dict(settings.get("openaq_source", {}))
     weather_source = dict(settings.get("weather_source", {}))
     if not aq_source.get("base_url") or not weather_source.get("base_url"):
         raise ConfigValidationError("aq_source.base_url and weather_source.base_url are required.")
+    if openaq_source:
+        if not openaq_source.get("base_url"):
+            raise ConfigValidationError("openaq_source.base_url is required when configured.")
+        if openaq_source.get("expected_unit") != "ug/m3":
+            raise ConfigValidationError("openaq_source.expected_unit must be 'ug/m3'.")
+        if set(openaq_source.get("parameters", [])) != {"PM2.5", "PM10"}:
+            raise ConfigValidationError("openaq_source.parameters must be ['PM2.5', 'PM10'].")
     if weather_source.get("timezone") != "Asia/Kolkata":
         raise ConfigValidationError("weather_source.timezone must be 'Asia/Kolkata'.")
     if len(weather_source.get("variables", [])) != 7:
@@ -124,6 +160,9 @@ def load_app_config(
         if not val:
             raise ConfigValidationError(f"Missing storage.{key} configuration.")
         storage[key] = Path(val)
+    storage["live_features_db"] = Path(
+        storage_raw.get("live_features_db", "data/live/live_features.duckdb")
+    )
 
     fresh_raw = settings.get("freshness_thresholds", {})
     freshness: dict[str, int] = {}
@@ -152,6 +191,36 @@ def load_app_config(
         if not sid or sid in seen_ids:
             raise ConfigValidationError(f"Invalid or duplicate station_id: '{sid}'")
         seen_ids.add(sid)
+        openaq_cfg: OpenAQStationConfig | None = None
+        if "openaq" in st and st["openaq"] is not None:
+            oa = st["openaq"]
+            loc_id = oa.get("location_id")
+            if not isinstance(loc_id, int) or loc_id <= 0:
+                raise ConfigValidationError(
+                    f"Station {sid} openaq.location_id must be a positive integer."
+                )
+            sensors_raw = oa.get("sensors", {})
+            sensors_clean: dict[str, int] = {}
+            for pname in ("PM2.5", "PM10"):
+                sval = sensors_raw.get(pname)
+                if not isinstance(sval, int) or sval <= 0:
+                    raise ConfigValidationError(
+                        f"Station {sid} openaq.sensors['{pname}'] must be a positive integer."
+                    )
+                sensors_clean[pname] = sval
+            openaq_cfg = OpenAQStationConfig(
+                enabled=bool(oa.get("enabled", False)),
+                disabled_reason=(
+                    str(oa["disabled_reason"]) if oa.get("disabled_reason") is not None else None
+                ),
+                location_id=loc_id,
+                location_name=str(oa.get("location_name", "")),
+                owner=str(oa.get("owner", "")),
+                provider=str(oa.get("provider", "")),
+                license_status=str(oa.get("license_status", "unresolved_null_in_api_metadata")),
+                attribution_required=tuple(str(x) for x in oa.get("attribution_required", ())),
+                sensors=sensors_clean,
+            )
         parsed_stations.append(
             StationConfig(
                 station_id=sid,
@@ -164,6 +233,7 @@ def load_app_config(
                 era5_grid_id=str(st["era5_grid_id"]),
                 era5_grid_lat=float(st["era5_grid_lat"]),
                 era5_grid_lon=float(st["era5_grid_lon"]),
+                openaq=openaq_cfg,
             )
         )
 
@@ -186,4 +256,6 @@ def load_app_config(
         logging=log_cfg,
         stations=tuple(parsed_stations),
         routing_policy=routing,
+        openaq_api_key=openaq_key_clean,
+        openaq_source=openaq_source,
     )
