@@ -8,6 +8,15 @@
     "parameters": ["PM2.5", "PM10"],
     "expected_unit": "ug/m3"
   },
+  "openaq_source": {
+    "provider": "openaq_v3",
+    "base_url": "https://api.openaq.org/v3",
+    "timeout_sec": 30,
+    "rate_limit_per_min": 60,
+    "parameters": ["PM2.5", "PM10"],
+    "expected_unit": "ug/m3",
+    "max_pages": 10
+  },
   "weather_source": {
     "provider": "open-meteo-forecast-live",
     "base_url": "https://api.open-meteo.com/v1/forecast",
@@ -29,6 +38,7 @@
   "storage": {
     "live_aq_db": "data/live/aq_observations.duckdb",
     "live_weather_db": "data/live/weather_forecasts.duckdb",
+    "live_features_db": "data/live/live_features.duckdb",
     "serving_db": "data/live/forecasts_serving.duckdb",
     "qa_policy_path": "data/processed/measurement_quality/qa_policy.json"
   },
